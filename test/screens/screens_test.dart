@@ -1,0 +1,451 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pr_eagle/app/theme.dart';
+import 'package:pr_eagle/app/widgets/avatar.dart';
+import 'package:pr_eagle/core/models.dart';
+import 'package:pr_eagle/features/pull_request_overview/markdown_text.dart';
+import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
+import 'package:pr_eagle/git_providers/git_provider.dart';
+
+import '../support/app.dart';
+
+const _webhooks = 'Retry failed webhooks';
+
+/// Demo data where chosen requests fail.
+class _FlakyProvider extends DemoGitProvider {
+  bool failLineCounts = false;
+  bool failMine = false;
+  bool failBuilds = false;
+  bool stoppedBuilds = false;
+  bool conflicts = false;
+
+  @override
+  Future<bool> hasConflicts(PullRequestId id) async => conflicts;
+
+  static const _offline = GitException(GitFailure.offline);
+
+  @override
+  Future<LineCounts> lineCounts(PullRequestId id) async =>
+      failLineCounts ? throw _offline : await super.lineCounts(id);
+
+  @override
+  Future<List<PullRequest>> pullRequests(PullRequestTab tab) async =>
+      failMine && tab == PullRequestTab.mine
+      ? throw _offline
+      : await super.pullRequests(tab);
+
+  @override
+  Future<List<BuildResult>> builds(PullRequestId id) async => failBuilds
+      ? throw _offline
+      : stoppedBuilds
+      ? const [BuildResult('Build', BuildState.stopped)]
+      : await super.builds(id);
+}
+
+void main() {
+  setUpAll(loadFonts);
+
+  group('pull request list', () {
+    testWidgets('has a tab for reviewing, own and all pull requests', (
+      tester,
+    ) async {
+      await openApp(tester);
+      expect(find.text('Reviewing 7'), findsOne);
+      expect(find.textContaining(_webhooks), findsOne);
+      expect(find.text('billing-api #482'), findsOne);
+      expect(find.text('25 min'), findsOne);
+      expect(find.text('+86 −23'), findsOne);
+      expect(find.text('Needs your review'), findsAtLeast(2));
+      expect(find.text('Build failed'), findsOne);
+
+      await tapText(tester, 'Mine 3');
+      expect(find.textContaining(_webhooks), findsNothing);
+      expect(find.text('Ready to merge'), findsAtLeast(1));
+      expect(find.text('Waiting for 1 approval'), findsOne);
+    });
+
+    testWidgets('search looks at titles, repositories, numbers and authors', (
+      tester,
+    ) async {
+      await openApp(tester);
+      await tester.tap(find.byTooltip('Search pull requests'));
+      await tester.pumpAndSettle();
+      for (final query in ['WEBHOOKS', 'api #482', 'rasa']) {
+        await tester.enterText(find.byType(TextField), query);
+        await tester.pump();
+        expect(find.textContaining(_webhooks), findsOne, reason: query);
+        expect(find.textContaining('VAT'), findsNothing, reason: query);
+      }
+      await tester.enterText(find.byType(TextField), 'nothing like this');
+      await tester.pump();
+      expect(find.text('No pull requests match.'), findsOne);
+
+      // The phone's back button closes the search, not the app.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining(_webhooks), findsOne);
+    });
+
+    testWidgets('an error can be tried again', (tester) async {
+      await openApp(
+        tester,
+        prepare: (provider) => provider.nextFailure = GitFailure.offline,
+      );
+      expect(find.text(GitFailure.offline.message), findsOne);
+      await tapText(tester, 'Try again');
+      expect(find.textContaining(_webhooks), findsOne);
+    });
+
+    testWidgets('a failed refresh keeps the list and says so', (tester) async {
+      final provider = await openApp(tester);
+      provider.nextFailure = GitFailure.rateLimited;
+      await pullDown(tester, find.byType(ListView));
+      expect(find.text(GitFailure.rateLimited.message), findsOne);
+      expect(find.textContaining(_webhooks), findsOne);
+    });
+
+    testWidgets('refreshing loads missing line counts and all tabs', (
+      tester,
+    ) async {
+      final provider = _FlakyProvider()..failLineCounts = true;
+      await openApp(tester, provider: provider);
+      expect(find.text('+86 −23'), findsNothing);
+      provider.failLineCounts = false;
+      await pullDown(tester, find.byType(ListView));
+      expect(find.text('+86 −23'), findsOne);
+
+      // Only the list of another tab fails, which is told as well.
+      provider.failMine = true;
+      await pullDown(tester, find.byType(ListView));
+      expect(find.text(GitFailure.offline.message), findsOne);
+    });
+
+    testWidgets('a failed refresh is told after changing tabs', (tester) async {
+      final provider = await openApp(tester);
+      provider
+        ..delay = const Duration(seconds: 1)
+        ..nextFailure = GitFailure.offline;
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.textContaining('Mine'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text(GitFailure.offline.message), findsOne);
+      // Lets the last delayed answers arrive.
+      provider.delay = Duration.zero;
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+    });
+
+    testWidgets('refreshing an empty list can fill it', (tester) async {
+      final provider = await openApp(tester, prepare: (p) => p.isEmpty = true);
+      expect(find.text('Nothing is waiting for your review.'), findsOne);
+      provider.isEmpty = false;
+      await pullDown(tester, find.text('Nothing is waiting for your review.'));
+      expect(find.textContaining(_webhooks), findsOne);
+    });
+  });
+
+  group('overview', () {
+    testWidgets('shows the description, reviewers and checks', (tester) async {
+      await openApp(tester);
+      await tapText(tester, _webhooks);
+      expect(find.textContaining('feature/webhook-retry'), findsOne);
+      expect(find.text('Rasa K. opened this 25 min ago'), findsOne);
+      expect(find.text('4xx responses are not retried'), findsOne);
+      expect(find.text('1 of 2 approvals'), findsOne);
+      expect(find.text('You'), findsOne);
+      expect(find.text('Not reviewed'), findsOne);
+      expect(find.text('Build #1907'), findsOne);
+      expect(find.text('Merge conflicts'), findsOne);
+
+      await tester.tap(find.byTooltip('Back to pull requests'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reviewing 7'), findsOne);
+    });
+
+    testWidgets('a failed build request does not hide the rest', (
+      tester,
+    ) async {
+      final provider = await openApp(tester);
+      await tapText(tester, _webhooks);
+      provider.nextFailure = GitFailure.offline;
+      await pullDown(tester, find.byType(ListView));
+      expect(find.text(GitFailure.offline.message), findsOne);
+      expect(find.text('4xx responses are not retried'), findsOne);
+    });
+
+    testWidgets('old results are not shown as current', (tester) async {
+      final provider = _FlakyProvider();
+      await openApp(tester, provider: provider);
+      provider.stoppedBuilds = true;
+      await tapText(tester, _webhooks);
+      // Loaded again since the list showed them.
+      expect(find.text('Stopped'), findsOne);
+      provider.failBuilds = true;
+      await pullDown(tester, find.byType(ListView));
+      expect(find.text('Stopped'), findsNothing);
+      provider.failBuilds = false;
+      await tapText(tester, 'Could not load. Try again');
+      expect(find.text('Stopped'), findsOne);
+    });
+
+    testWidgets('conflicts are checked again when it opens', (tester) async {
+      final provider = _FlakyProvider();
+      await openApp(tester, provider: provider);
+      await tapText(tester, 'Mine');
+      expect(find.text('Ready to merge'), findsAtLeast(1));
+      provider.conflicts = true;
+      await tapText(tester, 'Cache exchange rates');
+      expect(find.text('Yes'), findsOne);
+    });
+
+    testWidgets('a very long title can be read in full', (tester) async {
+      await openApp(tester);
+      await tapText(tester, 'All open');
+      final title = find.textContaining('Rename every icon');
+      await tester.scrollUntilVisible(
+        title,
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tapText(tester, 'Rename every icon');
+      final text = tester.renderObject<RenderParagraph>(
+        find.descendant(of: title, matching: find.byType(RichText)).first,
+      );
+      expect(text.didExceedMaxLines, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('leaving during a refresh shows no error', (tester) async {
+      final provider = await openApp(tester);
+      await tapText(tester, _webhooks);
+      provider.delay = const Duration(seconds: 1);
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip('Back to pull requests'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Reviewing 7'), findsOne);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('HTML is shown as typed, without comments', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MarkdownText(
+              '<p>Breaking</p>\n\nNormal\n\n<!-- fill\nthis in -->\n\nEnd',
+            ),
+          ),
+        ),
+      );
+      expect(find.text('<p>Breaking</p>'), findsOne);
+      expect(find.text('Normal'), findsOne);
+      expect(find.text('End'), findsOne);
+      expect(find.textContaining('fill'), findsNothing);
+    });
+
+    testWidgets('list numbers stay on one line in large text', (tester) async {
+      final list = [for (var i = 1; i < 12; i++) '$i. x'].join('\n');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Scaffold(
+              body: SingleChildScrollView(child: MarkdownText(list)),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.text('10.')).height,
+        tester.getSize(find.text('1.')).height,
+      );
+    });
+
+    testWidgets('images are not loaded, only described', (tester) async {
+      await openApp(tester);
+      await tapText(tester, 'Show VAT breakdown');
+      expect(
+        find.textContaining('[image: Invoice with two VAT rates]'),
+        findsOne,
+      );
+      expect(find.byType(Image), findsNothing);
+    });
+  });
+
+  group('files', () {
+    Future<void> openFiles(WidgetTester tester) async {
+      await tapText(tester, _webhooks);
+      await tapText(tester, 'Files 7');
+    }
+
+    testWidgets('folders collapse and rows are dense', (tester) async {
+      await openApp(tester);
+      await openFiles(tester);
+      final backoff = find.text('backoff.ts'),
+          deliver = find.text('deliver.ts');
+      expect(find.text('test/webhooks'), findsOne);
+      expect(tester.getCenter(deliver).dy - tester.getCenter(backoff).dy, 28);
+      await tapText(tester, 'src');
+      expect(backoff, findsNothing);
+      expect(find.text('webhooks.md'), findsOne);
+      await tapText(tester, 'src');
+      expect(backoff, findsOne);
+    });
+
+    testWidgets('search shows a flat list with folders', (tester) async {
+      await openApp(tester);
+      await openFiles(tester);
+      await tester.enterText(find.byType(TextField), 'types');
+      await tester.pump();
+      expect(find.text('types.ts  src/webhooks'), findsOne);
+      expect(find.text('test/webhooks'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'zzz');
+      await tester.pump();
+      expect(find.text('No files match.'), findsOne);
+    });
+
+    testWidgets('the reviewed mark is counted and remembered', (tester) async {
+      await openApp(tester);
+      await openFiles(tester);
+      expect(find.text('0 of 7 reviewed'), findsOne);
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 7 reviewed'), findsOne);
+
+      await tester.tap(find.byTooltip('Back to pull requests'));
+      await tester.pumpAndSettle();
+      await openFiles(tester);
+      expect(find.text('1 of 7 reviewed'), findsOne);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox).at(2)).value, true);
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 7 reviewed'), findsOne);
+    });
+  });
+
+  testWidgets('content keeps clear of a camera beside the screen', (
+    tester,
+  ) async {
+    await openApp(
+      tester,
+      size: landscape,
+      padding: const FakeViewPadding(left: 59, right: 59),
+    );
+    expect(tester.getTopLeft(find.byType(Avatar).first).dx, greaterThan(59));
+    await tapText(tester, _webhooks);
+    await tapText(tester, 'Files 7');
+    expect(
+      tester.getTopRight(find.byType(Checkbox).first).dx,
+      lessThanOrEqualTo(844 - 59),
+    );
+  });
+
+  testWidgets('a mark that cannot be saved is told', (tester) async {
+    await openApp(tester);
+    await tapText(tester, _webhooks);
+    await tapText(tester, 'Files 7');
+    storage.isFull = true;
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 7 reviewed'), findsOne);
+    expect(find.textContaining('could not be saved'), findsOne);
+  });
+
+  testWidgets('unreadable marks are told and can be loaded again', (
+    tester,
+  ) async {
+    await openApp(tester);
+    storage.isBroken = true;
+    await tapText(tester, _webhooks);
+    await tapText(tester, 'Files 7');
+    expect(find.text('Marks not loaded'), findsOne);
+    storage.isBroken = false;
+    await pullDown(tester, find.byType(ListView));
+    expect(find.text('0 of 7 reviewed'), findsOne);
+  });
+
+  testWidgets('searching files sideways leaves room for matches', (
+    tester,
+  ) async {
+    await openApp(tester, size: const Size(568, 320));
+    await tapText(tester, _webhooks);
+    await tapText(tester, 'Files 7');
+    await tester.showKeyboard(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 190);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'webhooks');
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(ListView)).height, greaterThan(56));
+  });
+
+  group('every demo pull request fits', () {
+    for (final (name, size, textScale) in [
+      ('in portrait', portrait, 1.0),
+      ('in landscape', landscape, 1.0),
+      ('on a small phone with large text', const Size(320, 568), 2.0),
+    ]) {
+      testWidgets(name, (tester) async {
+        final provider = await openApp(
+          tester,
+          size: size,
+          textScale: textScale,
+        );
+        final all = await provider.pullRequests(PullRequestTab.all);
+        await tester.dragUntilVisible(
+          find.textContaining('All open'),
+          find.textContaining('Reviewing'),
+          const Offset(-50, 0),
+        );
+        await tapText(tester, 'All open');
+        // Anything that does not fit fails the test by itself.
+        for (final pullRequest in all) {
+          final title = find.text(pullRequest.title);
+          await tester.scrollUntilVisible(
+            title,
+            100,
+            scrollable: find
+                .descendant(
+                  of: find.byType(RefreshIndicator),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(title);
+          await tester.pumpAndSettle();
+          for (var i = 0; i < 3; i++) {
+            await tester.drag(find.byType(ListView), const Offset(0, -300));
+            await tester.pumpAndSettle();
+          }
+          await tapText(tester, 'Files');
+          for (var i = 0; i < 3; i++) {
+            await tester.drag(find.byType(ListView), const Offset(0, -300));
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(find.byTooltip('Back to pull requests'));
+          await tester.pumpAndSettle();
+        }
+      });
+    }
+  });
+
+  testWidgets('demo options can empty the list', (tester) async {
+    await openApp(tester);
+    await tester.tap(find.byTooltip('Demo options'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'No pull requests');
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('Reviewing 0'), findsOne);
+  });
+}

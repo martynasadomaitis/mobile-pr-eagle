@@ -33,12 +33,7 @@ class CodeMetrics {
     fontFamily: AppFonts.code,
     fontSize: fontSize,
     color: CodeColors.text,
-    // The font can merge characters, such as <= into one sign. A review needs
-    // to show exactly what was typed.
-    fontFeatures: const [
-      FontFeature.disable('calt'),
-      FontFeature.disable('liga'),
-    ],
+    fontFeatures: AppFonts.codeFeatures,
   );
 
   /// Wide enough for the longest line. Characters outside Latin scripts can be

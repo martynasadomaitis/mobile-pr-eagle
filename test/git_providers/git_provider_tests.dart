@@ -1,0 +1,54 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pr_eagle/core/models.dart';
+import 'package:pr_eagle/git_providers/git_provider.dart';
+
+Matcher throwsGitFailure(GitFailure failure) =>
+    throwsA(isA<GitException>().having((e) => e.failure, 'failure', failure));
+
+/// What every [GitProvider] must do, so that the demo behaves like a real one.
+void gitProviderTests(GitProvider Function() create) {
+  test('lists open pull requests, newest first, by tab', () async {
+    final provider = create();
+    final [reviewing, mine, all] = await Future.wait(
+      PullRequestTab.values.map(provider.pullRequests),
+    );
+    expect(reviewing, isNotEmpty);
+    expect(
+      reviewing.every((p) => p.reviewers.any((r) => r.person.isMe)),
+      isTrue,
+    );
+    expect(mine, isNotEmpty);
+    expect(mine.every((p) => p.author.isMe), isTrue);
+    expect(
+      all.map((p) => p.id),
+      containsAll([...reviewing, ...mine].map((p) => p.id)),
+    );
+    for (final list in [reviewing, mine, all]) {
+      expect(list.every((p) => p.state == PullRequestState.open), isTrue);
+      for (var i = 1; i < list.length; i++) {
+        expect(list[i].createdOn.isAfter(list[i - 1].createdOn), isFalse);
+      }
+    }
+  });
+
+  test('gives the details of every listed pull request', () async {
+    final provider = create();
+    for (final listed in await provider.pullRequests(PullRequestTab.all)) {
+      final id = listed.id;
+      expect((await provider.pullRequest(id)).title, listed.title);
+      final files = await provider.changedFiles(id);
+      expect(await provider.lineCounts(id), totalLines(files));
+      expect(files.map((f) => f.path).toSet(), hasLength(files.length));
+      for (final file in files) {
+        expect(file.oldPath != null, file.change == FileChange.renamed);
+      }
+      await provider.builds(id);
+      await provider.hasConflicts(id);
+    }
+  });
+
+  test('reports a pull request that does not exist', () {
+    const id = (repository: 'acme-pay/nothing', number: 1);
+    expect(create().pullRequest(id), throwsGitFailure(GitFailure.notFound));
+  });
+}

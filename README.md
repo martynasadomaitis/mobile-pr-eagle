@@ -21,6 +21,12 @@ flutter analyze
 flutter test
 ```
 
+Some tests compare screens with the images in `test/screens/images/`. After an intended change, update them and look at the result:
+
+```
+flutter test --update-goldens test/screens/images_test.dart
+```
+
 ## Measure code viewer speed
 
 On a connected phone:

@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 /// Colours from the PR Eagle design.
 abstract final class AppColors {
   static const ink = Color(0xFF1B1815);
+  static const inkRaised = Color(0xFF3A3530);
   static const mutedInk = Color(0xFF5C564F);
   static const onInkMuted = Color(0xFFD8D2CB);
   static const ground = Color(0xFFEEF1F4);
   static const surface = Color(0xFFFFFFFF);
   static const divider = Color(0xFFD9DEE3);
+  static const outline = Color(0xFF8A949D);
   static const beak = Color(0xFFFFC22E);
   static const link = Color(0xFF1A5A9E);
+  static const attention = Color(0xFF8A4B00);
   static const added = Color(0xFF0F6B3A);
   static const addedGround = Color(0xFFDDF3E4);
   static const removed = Color(0xFFA62B1F);
@@ -19,6 +22,13 @@ abstract final class AppColors {
 abstract final class AppFonts {
   static const ui = 'Archivo';
   static const code = 'JetBrains Mono';
+
+  /// The code font can merge characters, such as <= into one sign. A review
+  /// needs to show exactly what was typed.
+  static const codeFeatures = [
+    FontFeature.disable('calt'),
+    FontFeature.disable('liga'),
+  ];
 }
 
 ThemeData buildTheme() {

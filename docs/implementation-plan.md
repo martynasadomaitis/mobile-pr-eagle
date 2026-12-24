@@ -4,7 +4,7 @@ PR Eagle is a Flutter app for reviewing pull requests on a phone. Bitbucket Clou
 
 Design: [PR Eagle mobile app draft](https://claude.ai/artifact/6oKunsyps1JjuFLjKzrzka)
 
-Status: step 1 is built. In step 2, the code viewer prototype works on the emulator. Its check on a real phone and the Bitbucket API check are still open.
+Status: steps 1 and 3 are built. In step 2, the code viewer prototype was tried on a real phone. Its measured speed there and the Bitbucket API check are still open.
 
 ## Decisions
 
@@ -51,6 +51,7 @@ lib/
 
 - Screens depend only on the `GitProvider` interface, never on Bitbucket types. Adding another provider later means adding a folder under `git_providers/`.
 - `GitProvider` covers workspaces, repositories, pull requests, changed files, diffs, file content, comments and review actions.
+- Failed requests are not repeated automatically, because that would hide errors and use up the request limit. The user decides when to try again.
 - Each provider turns its own errors into a shared set: signed out, no permission, not found, conflict, rate limited, offline.
 
 | Need | Choice |
@@ -61,6 +62,7 @@ lib/
 | Token storage | `flutter_secure_storage` |
 | Settings and reviewed status | `shared_preferences` |
 | Markdown | `flutter_markdown_plus` (`flutter_markdown` is discontinued) |
+| Opening links | `url_launcher` |
 | Syntax highlighting | `re_highlight`: 194 languages. `syntax_highlight` has 15 and does not build in this project |
 
 ## Main risks
@@ -79,13 +81,15 @@ Each step ends with something you can run.
 2. **Two early checks.**
    - Code viewer prototype on a real phone: a 5,000-line file scrolls and zooms smoothly, and a selection of 200 lines copies with correct line breaks and no line numbers.
    - Bitbucket API check against a test repository: the reviewer filter, editing a title without losing other fields, line numbers for inline comments, and merge responses.
-3. **Read-only app on demo data.** Demo provider, list, overview and file tree.
+3. **Read-only app on demo data.** Demo provider, list, overview and file tree, with reviewed checkboxes.
 4. **Code viewer.** Faster highlighting of long files, unified diff, side by side, full file, landscape and the reviewed toggle.
-   Also fix the smaller problems that the prototype's code review left open:
+   Also fix the smaller problems that code reviews left open:
    - The change track does not redraw when a comment changes height by itself.
    - A long press on the right half of a tab selects the word after it.
    - In files with Windows line breaks, a long press past the end of a line selects only the invisible line break.
    - The viewer fails if it gets a comment for a line that is not in the file.
+   - The keyboard stays open when changing from Files to Overview while searching.
+   - HTML in a description loses its line breaks, and HTML comments show when they are inside a line of text.
 5. **Writing on demo data.** Comments, approve, decline, merge, and title and description editing.
 6. **Bitbucket.** Sign-in, repository choice and the real client. The app is usable for daily work after this step.
 7. **Release preparation.** Error and offline states, accessibility, app icon and signed Android build.

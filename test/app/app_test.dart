@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pr_eagle/app/app.dart';
 import 'package:pr_eagle/app/theme.dart';
+
+import '../support/app.dart';
 
 void main() {
   testWidgets('opens on the pull request list with the design theme', (
     tester,
   ) async {
-    await tester.pumpWidget(const ProviderScope(child: PrEagleApp()));
-    await tester.pumpAndSettle();
+    await openApp(tester);
 
     final title = find.text('Pull requests');
     expect(title, findsOneWidget);

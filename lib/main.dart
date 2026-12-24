@@ -1,14 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
+import 'features/reviewed_files/reviewed_files.dart';
+import 'git_providers/providers.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(_fontLicenses);
-  runApp(const ProviderScope(child: PrEagleApp()));
+  unawaited(ReviewedFiles.deleteOld());
+  runApp(const ProviderScope(retry: neverRetry, child: PrEagleApp()));
 }
 
 Stream<LicenseEntry> _fontLicenses() async* {

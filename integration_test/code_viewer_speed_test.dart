@@ -17,7 +17,9 @@ void main() {
   testWidgets('scrolls, zooms and selects smoothly', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: PrEagleApp()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open the code viewer prototype'));
+    await tester.tap(find.byTooltip('Demo options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Code viewer prototype'));
     final code = find.byType(CodeView);
     for (var i = 0; i < 100 && code.evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
