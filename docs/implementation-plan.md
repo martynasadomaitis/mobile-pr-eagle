@@ -4,7 +4,7 @@ PR Eagle is a Flutter app for reviewing pull requests on a phone. Bitbucket Clou
 
 Design: [PR Eagle mobile app draft](https://claude.ai/artifact/6oKunsyps1JjuFLjKzrzka)
 
-Status: step 1 is built. Step 2 is next.
+Status: step 1 is built. In step 2, the code viewer prototype works on the emulator. Its check on a real phone and the Bitbucket API check are still open.
 
 ## Decisions
 
@@ -61,11 +61,11 @@ lib/
 | Token storage | `flutter_secure_storage` |
 | Settings and reviewed status | `shared_preferences` |
 | Markdown | `flutter_markdown_plus` (`flutter_markdown` is discontinued) |
-| Syntax highlighting | Compare `re_highlight` and `syntax_highlight` in step 2 |
+| Syntax highlighting | `re_highlight`: 194 languages. `syntax_highlight` has 15 and does not build in this project |
 
 ## Main risks
 
-**Code viewer.** Text must be selectable across lines while the screen also supports pinch zoom, inline comments and large files. Flutter's `SelectionArea` joins separate lines without line breaks when copying, and a lazy list may drop selected lines that scroll off screen. Step 2 tests this on a phone before other screens depend on it. The fallback is a custom-drawn code view, which is practical because every character has the same width.
+**Code viewer.** Text must be selectable across lines while the screen also supports pinch zoom, inline comments and large files. The prototype showed that Flutter's `SelectionArea` joins copied lines without line breaks and does not report which lines are selected, which commenting needs. The app therefore draws the code and handles selection itself. On the emulator, the app needs about 1–2 ms per frame for a 5,000-line file. Drawing speed and the feel of pinching and handles still need a real phone.
 
 **Finding pull requests to review.** Bitbucket can list the pull requests a user *wrote* across a workspace, but we found no equivalent for ones they *review*. The app has to ask each repository separately, so the user picks which repositories to follow.
 
@@ -80,7 +80,12 @@ Each step ends with something you can run.
    - Code viewer prototype on a real phone: a 5,000-line file scrolls and zooms smoothly, and a selection of 200 lines copies with correct line breaks and no line numbers.
    - Bitbucket API check against a test repository: the reviewer filter, editing a title without losing other fields, line numbers for inline comments, and merge responses.
 3. **Read-only app on demo data.** Demo provider, list, overview and file tree.
-4. **Code viewer.** Unified diff, side by side, full file, landscape and the reviewed toggle.
+4. **Code viewer.** Faster highlighting of long files, unified diff, side by side, full file, landscape and the reviewed toggle.
+   Also fix the smaller problems that the prototype's code review left open:
+   - The change track does not redraw when a comment changes height by itself.
+   - A long press on the right half of a tab selects the word after it.
+   - In files with Windows line breaks, a long press past the end of a line selects only the invisible line break.
+   - The viewer fails if it gets a comment for a line that is not in the file.
 5. **Writing on demo data.** Comments, approve, decline, merge, and title and description editing.
 6. **Bitbucket.** Sign-in, repository choice and the real client. The app is usable for daily work after this step.
 7. **Release preparation.** Error and offline states, accessibility, app icon and signed Android build.

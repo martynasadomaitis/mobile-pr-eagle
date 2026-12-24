@@ -20,3 +20,11 @@ flutter run
 flutter analyze
 flutter test
 ```
+
+## Measure code viewer speed
+
+On a connected phone:
+
+```
+flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/code_viewer_speed_test.dart
+```
