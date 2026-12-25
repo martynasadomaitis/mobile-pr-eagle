@@ -5,11 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
+import '../../app/widgets/dark_header.dart';
 import '../../app/widgets/load_error.dart';
 import '../../app/widgets/toolbar.dart';
 import '../../core/models.dart';
 import '../../git_providers/git_provider.dart';
 import '../../git_providers/providers.dart';
+import '../comments/comment_composer.dart';
+import '../comments/comments.dart';
 import '../file_tree/file_tree.dart';
 import '../reviewed_files/reviewed_files.dart';
 import '../reviewed_files/toggle_reviewed.dart';
@@ -20,12 +23,15 @@ import 'viewer_settings.dart';
 
 /// The changed files of a pull request, one at a time.
 class FileViewerScreen extends ConsumerStatefulWidget {
-  const FileViewerScreen(this.id, {super.key, required this.path});
+  const FileViewerScreen(this.id, {super.key, required this.path, this.thread});
 
   final PullRequestId id;
 
   /// Of the file to open first.
   final String path;
+
+  /// The id of a comment thread to open that file at, or null for its start.
+  final String? thread;
 
   @override
   ConsumerState<FileViewerScreen> createState() => _FileViewerScreenState();
@@ -33,7 +39,11 @@ class FileViewerScreen extends ConsumerStatefulWidget {
 
 class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
   late String _path = widget.path;
-  var _controller = CodeViewController();
+  late var _controller = _newController();
+  late String? _openAt = widget.thread;
+
+  /// What the user is writing, if anything.
+  CommentTarget? _target;
 
   bool _showFull = false;
 
@@ -55,11 +65,18 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
     return size.width > size.height;
   }
 
+  CodeViewController _newController() => CodeViewController(
+    zoom: ref.read(zoomProvider),
+    onZoom: ref.read(zoomProvider.notifier).choose,
+  );
+
   void _open(String path) {
     final old = _controller;
     setState(() {
       _path = path;
-      _controller = CodeViewController(zoom: old.zoom);
+      _target = null;
+      _openAt = null;
+      _controller = _newController();
     });
     // The view of the old file uses it until the end of this frame.
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
@@ -123,10 +140,24 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
         ? FileLayout.sideBySide
         : FileLayout.unified;
     final topInset = Toolbar.rowHeight * (isWide || file == null ? 1 : 2);
+    final hasFileBar = file != null && !isWide && _target == null;
 
     return ToolbarScreen(
       backgroundColor: AppColors.surface,
-      toolbar: _toolbar(files, index, layouts, layout, isWide: isWide),
+      // Writing on a phone held sideways needs the room.
+      toolbar:
+          MediaQuery.viewInsetsOf(context).bottom > 0 &&
+              DarkHeader.isCompact(context)
+          ? null
+          : _toolbar(files, index, layouts, layout, isWide: isWide),
+      bottomBar: switch (_target) {
+        final target? when file != null => CommentComposer(
+          id,
+          target: target,
+          onClose: () => setState(() => _target = null),
+        ),
+        _ => null,
+      },
       child: SafeArea(
         top: false,
         child: ClipRect(
@@ -149,9 +180,12 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
                   layout: layout,
                   controller: _controller,
                   topInset: topInset,
-                  bottomInset: isWide ? 0 : _FileBar.height,
+                  bottomInset: hasFileBar ? _FileBar.height : 0,
+                  target: _target,
+                  onTarget: (target) => setState(() => _target = target),
+                  openAt: _openAt,
                 ),
-              if (file != null && !isWide)
+              if (hasFileBar)
                 Align(
                   alignment: Alignment.bottomCenter,
                   child: SlidingBar(

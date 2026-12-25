@@ -9,9 +9,13 @@ import '../../core/diff.dart';
 import '../../core/models.dart';
 import '../../git_providers/git_provider.dart';
 import '../../git_providers/providers.dart';
+import '../comments/comment_thread_view.dart';
+import '../comments/comment_threads.dart';
+import '../comments/comments.dart';
 import 'code_view.dart';
 import 'file_page.dart';
 import 'gap_row.dart';
+import 'thread_places.dart';
 import 'viewer_settings.dart';
 
 /// The ways to look at a changed file.
@@ -26,6 +30,9 @@ class FileView extends ConsumerStatefulWidget {
     required this.controller,
     required this.topInset,
     required this.bottomInset,
+    required this.target,
+    required this.onTarget,
+    this.openAt,
   });
 
   final FileVersion version;
@@ -33,6 +40,13 @@ class FileView extends ConsumerStatefulWidget {
   final CodeViewController controller;
   final double topInset;
   final double bottomInset;
+
+  /// What the user is writing, if anything.
+  final CommentTarget? target;
+  final ValueChanged<CommentTarget> onTarget;
+
+  /// The id of the thread to show first, or null for the start of the file.
+  final String? openAt;
 
   /// Files with more would be slow, and nobody reviews them on a phone.
   static const mostChangedLines = 20000;
@@ -58,7 +72,16 @@ class _FileViewState extends ConsumerState<FileView> {
 
   /// Kept until one of the things it was built from changes.
   FilePage? _page;
+  late LineRows _rows;
   Object? _builtFrom;
+
+  /// The threads whose replies show.
+  final _openThreads = <String>{};
+  final _threadKeys = <String, GlobalKey>{};
+  final _editedKey = GlobalKey();
+
+  /// Null once the reader has seen it.
+  late String? _openAt = widget.openAt;
 
   ChangedFile get _file => widget.version.file;
   bool get _isDeleted => _file.change == FileChange.deleted;
@@ -160,8 +183,15 @@ class _FileViewState extends ConsumerState<FileView> {
         ),
         FileLayout.full => fullPage(diff, content!, tokens: tokens),
       };
+      _rows = LineRows(_page!, diff);
     }
     final page = _page!;
+    final threads = [
+      for (final thread
+          in ref.watch(threadsProvider(widget.version.revision.id)) ??
+              const <CommentThread>[])
+        if (thread.place?.path == _file.path) thread,
+    ];
     return CodeView(
       key: ValueKey(widget.layout),
       lines: page.lines,
@@ -172,16 +202,123 @@ class _FileViewState extends ConsumerState<FileView> {
       tintChanges: !isFull,
       split: ref.watch(splitProvider),
       onSplit: ref.read(splitProvider.notifier).choose,
-      insets: {
-        for (final MapEntry(key: row, value: sides) in page.unfinished.entries)
-          row: FileEndNote(sides),
-        for (final MapEntry(key: row, value: gap) in page.gaps.entries)
-          row: GapRow(
-            gap,
-            shown: _shown[gap.index] ?? (top: 0, bottom: 0),
-            onShow: (shown) => _show(gap, shown),
-          ),
+      insets: _insets(page, placeThreads(threads, _rows)),
+      onComment: (column, first, last) {
+        final lines = linesOfRows(page, column, first, last);
+        if (lines == null) return;
+        widget.onTarget((
+          place: (path: _file.path, lines: lines),
+          replyTo: null,
+          editing: null,
+        ));
       },
+      focus: switch (widget.target?.place?.lines) {
+        final lines? => _rows.of(lines),
+        null => null,
+      },
+      focusedInset: _focusedInset(threads),
+      isFocusHigh: widget.target == null,
+    );
+  }
+
+  /// The comment that the user changes, the thread that they answer, or the one
+  /// that the file opens at.
+  GlobalKey? _focusedInset(List<CommentThread> threads) {
+    if (widget.target?.editing != null) return _editedKey;
+    final id = widget.target?.replyTo?.id ?? _openAt;
+    if (id == null) return null;
+    for (final thread in threads) {
+      if (!thread.all.any((each) => each.comment.id == id)) continue;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openAt = null);
+      return _threadKeys[thread.id];
+    }
+    return null;
+  }
+
+  Map<int, Widget> _insets(
+    FilePage page,
+    Map<int, List<PlacedThread>> threads,
+  ) {
+    final comments = commentsProvider(widget.version.revision.id);
+    final insets = <int, List<Widget>>{
+      if (ref.watch(comments).hasFailed)
+        -1: [_CommentsFailed(onRetry: () => ref.invalidate(comments))],
+    };
+    void add(int row, Widget inset) => (insets[row] ??= []).add(inset);
+    void addThreads({required bool atLines}) {
+      for (final MapEntry(key: row, value: placed) in threads.entries) {
+        for (final (:thread, :isAtLine) in placed) {
+          if (isAtLine == atLines) add(row, _thread(thread, isAtLine));
+        }
+      }
+    }
+
+    page.unfinished.forEach((row, sides) => add(row, FileEndNote(sides)));
+    addThreads(atLines: true);
+    page.gaps.forEach(
+      (row, gap) => add(
+        row,
+        GapRow(
+          gap,
+          shown: _shown[gap.index] ?? (top: 0, bottom: 0),
+          onShow: (shown) => _show(gap, shown),
+        ),
+      ),
+    );
+    // About lines that are not shown, such as those in the gap above.
+    addThreads(atLines: false);
+    return {
+      for (final MapEntry(key: row, value: widgets) in insets.entries)
+        row: widgets.length == 1
+            ? widgets.single
+            : Column(mainAxisSize: MainAxisSize.min, children: widgets),
+    };
+  }
+
+  Widget _thread(CommentThread thread, bool isAtLine) {
+    final lines = thread.place!.lines;
+    final hasPending = thread.hasPendingReply;
+    final isOpen = hasPending || _openThreads.contains(thread.id);
+    return Container(
+      key: _threadKeys[thread.id] ??= GlobalKey(),
+      padding: const EdgeInsets.fromLTRB(12, 0, 5, 2),
+      decoration: const BoxDecoration(
+        color: AppColors.commentGround,
+        border: Border(bottom: BorderSide(color: AppColors.divider)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!isAtLine || lines!.first != lines.last)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                lines == null ? 'Whole file' : linesLabel(lines),
+                style: const TextStyle(fontSize: 12, color: AppColors.mutedInk),
+              ),
+            ),
+          CommentThreadView(
+            widget.version.revision.id,
+            thread,
+            target: widget.target,
+            editedKey: _editedKey,
+            isOpen: isOpen,
+            // What could not be sent must not get out of sight.
+            onToggle: hasPending
+                ? null
+                : () => setState(() {
+                    if (!_openThreads.remove(thread.id)) {
+                      _openThreads.add(thread.id);
+                    }
+                  }),
+            onTarget: (target) {
+              // The reply will show among the others.
+              if (target.replyTo != null) _openThreads.add(thread.id);
+              widget.onTarget(target);
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -253,6 +390,29 @@ class _FileViewState extends ConsumerState<FileView> {
     if (ref.read(diff).hasFailed) ref.invalidate(diff);
     if (ref.read(content).hasFailed) ref.invalidate(content);
   }
+}
+
+class _CommentsFailed extends StatelessWidget {
+  const _CommentsFailed({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    color: AppColors.commentGround,
+    padding: const EdgeInsets.only(left: 12, right: 5),
+    child: Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'The comments could not load.',
+            style: TextStyle(fontSize: 13),
+          ),
+        ),
+        SmallButton('Try again', onPressed: onRetry),
+      ],
+    ),
+  );
 }
 
 class _Message extends StatelessWidget {

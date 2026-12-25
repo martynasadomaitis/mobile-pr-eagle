@@ -31,7 +31,7 @@ void main() {
     WidgetTester tester,
     List<CodeLine> lines, {
     Map<int, Widget> insets = const {},
-    void Function(int, int)? onComment,
+    void Function(int, int, int)? onComment,
   }) async {
     clipboard = null;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -146,7 +146,7 @@ void main() {
     final view = await open(
       tester,
       numbered(20),
-      onComment: (first, last) => lines = (first, last),
+      onComment: (_, first, last) => lines = (first, last),
     );
     await tester.longPressAt(at(view, 4, 1));
     await tester.pumpAndSettle();
@@ -466,7 +466,7 @@ void main() {
     final view = await open(
       tester,
       numbered(500),
-      onComment: (first, last) => lines = (first, last),
+      onComment: (_, first, last) => lines = (first, last),
     );
     await tester.longPressAt(at(view, 4, 1));
     await tester.pumpAndSettle();
@@ -989,9 +989,7 @@ void main() {
       expect(tester.getSize(paintedLine(first + 1)).height, height);
     });
 
-    testWidgets('the grip of the separator lets other touches through', (
-      tester,
-    ) async {
+    testWidgets('the separator lets other touches through', (tester) async {
       final many = [
         for (var i = 1; i <= 300; i++) CodeLine('$i $long', number: i),
       ];
@@ -1006,14 +1004,14 @@ void main() {
       );
       await tester.pumpWidget(build());
       final view = tester.state<CodeViewState>(find.byType(CodeView));
-      const grip = Offset((800 - ChangeTrack.width) / 2, 300);
-      await tester.dragFrom(grip, const Offset(0, -300));
+      const line = Offset((800 - ChangeTrack.width) / 2, 300);
+      await tester.dragFrom(line, const Offset(0, -300));
       await tester.pumpAndSettle();
       expect(view.positionAt(const Offset(60, 1)).line, greaterThan(0));
 
-      final a = await tester.startGesture(grip, pointer: 11);
+      final a = await tester.startGesture(line, pointer: 11);
       final b = await tester.startGesture(
-        grip + const Offset(0, 100),
+        line + const Offset(0, 100),
         pointer: 12,
       );
       await b.moveBy(const Offset(0, 60));
@@ -1025,37 +1023,14 @@ void main() {
       view.resetZoom();
       await tester.pumpAndSettle();
 
-      // Holding it first is a long press.
-      final hold = await tester.startGesture(grip);
-      await tester.pump(const Duration(milliseconds: 700));
-      await hold.moveBy(const Offset(-200, 0));
-      await tester.pump();
-      await hold.up();
-      await tester.pumpAndSettle();
-      expect(view.selection.isEmpty, isTrue);
-      expect(chosen.single, closeTo(0.25, 0.01));
-
       // Turning the phone replaces the view while a finger is down.
-      final drag = await tester.startGesture(grip - const Offset(200, 0));
+      final drag = await tester.startGesture(line);
       await drag.moveBy(const Offset(-20, 0));
       await drag.moveBy(const Offset(-80, 0));
       await tester.pump();
       await tester.pumpWidget(build(instead: const SizedBox()));
       await drag.up();
-      expect(chosen, hasLength(2));
-      expect(chosen.last, lessThan(0.2));
-
-      // Also while the grip is held.
-      await tester.pumpWidget(build());
-      final held = await tester.startGesture(grip);
-      await tester.pump(const Duration(milliseconds: 700));
-      await held.moveBy(const Offset(200, 0));
-      await tester.pump();
-      await tester.pumpWidget(build(instead: const SizedBox()));
-      await held.up();
-      await tester.pumpAndSettle();
-      expect(chosen, hasLength(3));
-      expect(chosen.last, closeTo(0.75, 0.01));
+      expect(chosen.single, closeTo(0.37, 0.03));
     });
 
     testWidgets('a narrow side scrolls sideways on its own', (tester) async {
@@ -2022,4 +1997,184 @@ void main() {
       expect(cut('ab👩‍💻👩‍💻', 12), ['ab👩‍💻', '👩‍💻']);
     });
   });
+
+  group('comments', () {
+    final chosen = <(int, int, int)>[];
+    final wide = GlobalKey();
+    late CodeViewState view;
+
+    Future<void> pumpSplit(
+      WidgetTester tester, {
+      (int, int)? focus,
+      bool focusesInset = false,
+      bool isFocusHigh = false,
+      double height = 390,
+      double split = 0.5,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(844, 390);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                height: height,
+                child: CodeView(
+                  oldLines: _oldSide,
+                  lines: _newSide,
+                  split: split,
+                  onComment: (column, first, last) =>
+                      chosen.add((column, first, last)),
+                  focus: focus,
+                  focusedInset: focusesInset ? wide : null,
+                  isFocusHigh: isFocusHigh,
+                  insets: {
+                    2: SingleChildScrollView(
+                      key: wide,
+                      scrollDirection: Axis.horizontal,
+                      child: Container(
+                        width: 3000,
+                        height: 60,
+                        color: Colors.amber,
+                      ),
+                    ),
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      view = tester.state(find.byType(CodeView));
+    }
+
+    setUp(chosen.clear);
+
+    testWidgets('a line number on either side chooses its line', (
+      tester,
+    ) async {
+      await pumpSplit(tester);
+      await tester.tapAt(const Offset(10, 30));
+      await tester.tapAt(const Offset(430, 50));
+      // The old side has nothing in the third row.
+      await tester.tapAt(const Offset(10, 50));
+      // On the code, and on a comment.
+      await tester.tapAt(const Offset(200, 30));
+      await tester.tapAt(const Offset(10, 90));
+      await tester.pumpAndSettle();
+      expect(chosen, [(0, 1, 1), (1, 2, 2)]);
+
+      // With selected text, a tap only clears the selection.
+      view.selection.select(const CodePosition(0, 0), const CodePosition(0, 3));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 30));
+      await tester.pumpAndSettle();
+      expect(view.selection.isEmpty, isTrue);
+      expect(chosen, hasLength(2));
+    });
+
+    testWidgets('a tap that only stops the code chooses nothing', (
+      tester,
+    ) async {
+      await pumpSplit(tester);
+      await tester.fling(find.byType(CodeView), const Offset(0, -200), 1500);
+      await tester.pump(const Duration(milliseconds: 50));
+      final before = view.caretAt(const CodePosition(0, 0)).dy;
+      await tester.tapAt(const Offset(10, 200));
+      await tester.pumpAndSettle();
+      expect(view.caretAt(const CodePosition(0, 0)).dy, closeTo(before, 2));
+      expect(chosen, isEmpty);
+      await tester.tapAt(const Offset(10, 200));
+      await tester.pumpAndSettle();
+      expect(chosen, hasLength(1));
+    });
+
+    testWidgets('wide content also scrolls under the separator', (
+      tester,
+    ) async {
+      await pumpSplit(tester);
+      final before = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byKey(wide),
+              matching: find.byType(Container),
+            ),
+          )
+          .dx;
+      await tester.dragFrom(const Offset(422, 90), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getTopLeft(
+              find.descendant(
+                of: find.byKey(wide),
+                matching: find.byType(Container),
+              ),
+            )
+            .dx,
+        lessThan(before - 40),
+      );
+    });
+
+    testWidgets('wide content scrolls over a side that scrolls as well', (
+      tester,
+    ) async {
+      await pumpSplit(tester, split: 0.2);
+      double left() => tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byKey(wide),
+              matching: find.byType(Container),
+            ),
+          )
+          .dx;
+      expect(left(), 0);
+      await tester.dragFrom(const Offset(100, 90), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(left(), lessThan(-40));
+    });
+
+    testWidgets('what is written about stays in sight', (tester) async {
+      await pumpSplit(tester);
+      bool isVisible(int row, double height) {
+        final bottom = view.caretAt(CodePosition(row, 0)).dy;
+        return bottom > 0 && bottom <= height;
+      }
+
+      const focus = (15, 15);
+      expect(isVisible(15, 390), isTrue);
+      expect(isVisible(15, 150), isFalse);
+      await pumpSplit(tester, height: 390, focus: focus);
+      expect(view.caretAt(const CodePosition(0, 0)).dy, 20);
+      await pumpSplit(tester, height: 150, focus: focus);
+      expect(isVisible(15, 150), isTrue);
+
+      // Scrolling away is still possible.
+      await tester.drag(find.byType(CodeView), const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(view.caretAt(const CodePosition(0, 0)).dy, 20);
+
+      // In the upper half.
+      await tester.pumpWidget(const SizedBox());
+      await pumpSplit(tester, focus: (30, 30), isFocusHigh: true);
+      expect(isVisible(30, 390 / 2 + 10), isTrue);
+      await tester.pumpWidget(const SizedBox());
+
+      // The whole comment below a line.
+      await pumpSplit(tester, height: 90, focusesInset: true);
+      expect(tester.getBottomLeft(find.byKey(wide)).dy, lessThanOrEqualTo(90));
+    });
+  });
 }
+
+final _oldSide = [
+  for (var i = 0; i < 40; i++)
+    i == 2 ? null : CodeLine('old line $i xxxxx', number: i + 1),
+];
+final _newSide = [
+  for (var i = 0; i < 40; i++) CodeLine('new line $i', number: i + 1),
+];

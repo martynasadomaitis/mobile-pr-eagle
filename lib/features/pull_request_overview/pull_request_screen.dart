@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../app/router.dart';
 import '../../app/theme.dart';
 import '../../app/widgets/dark_header.dart';
 import '../../app/widgets/load_error.dart';
@@ -10,10 +14,16 @@ import '../../app/widgets/toolbar.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
 import '../code_viewer/viewer_settings.dart';
+import '../comments/comment_composer.dart';
+import '../comments/comment_threads.dart';
+import '../comments/comments.dart';
+import '../comments/comments_view.dart';
 import '../file_tree/file_tree_view.dart';
+import '../review_actions/review_actions.dart';
+import '../review_actions/review_bar.dart';
 import 'overview_view.dart';
 
-/// One pull request, with its Overview and Files tabs.
+/// One pull request, with its Overview, Files and Comments tabs.
 class PullRequestScreen extends ConsumerStatefulWidget {
   const PullRequestScreen(this.id, {super.key});
 
@@ -26,6 +36,12 @@ class PullRequestScreen extends ConsumerStatefulWidget {
 class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
   int _tab = 0;
 
+  /// Its comments load a diff for every file they are on.
+  bool _hasOpenedComments = false;
+
+  /// What the user is writing in the Comments tab.
+  CommentTarget _target = onPullRequest;
+
   final _showsBars = ValueNotifier(true);
   ScrollDirection _direction = ScrollDirection.idle;
 
@@ -35,7 +51,8 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
     // Loads them from the phone before a file opens.
     ref
       ..read(showsAllLinesProvider)
-      ..read(splitProvider);
+      ..read(splitProvider)
+      ..read(zoomProvider);
   }
 
   @override
@@ -47,7 +64,10 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
   void _choose(int tab) {
     // Closes the keyboard of the file search.
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _tab = tab);
+    setState(() {
+      _tab = tab;
+      if (tab == 2) _hasOpenedComments = true;
+    });
   }
 
   /// Like in the code viewer, the bars hide while scrolling down. They return
@@ -72,12 +92,17 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
   Widget build(BuildContext context) {
     final provider = pullRequestProvider(widget.id);
     final loaded = ref.watch(provider);
-    final pullRequest = loaded.value;
+    final pullRequest = ref.watch(shownPullRequestProvider(widget.id));
+    final isOpen = pullRequest?.state == PullRequestState.open;
+    final threads = ref.watch(threadsProvider(widget.id));
+    final commentCount = threads == null
+        ? pullRequest?.commentCount
+        : countComments(threads);
     final fileCount = ref.watch(changedFilesProvider(widget.id)).value?.length;
     final size = MediaQuery.sizeOf(context);
     final isWide = size.width > size.height;
     final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
-    // Searching files on a phone held sideways needs the room.
+    // Writing on a phone held sideways needs the room.
     final hasToolbar = !isTyping || !DarkHeader.isCompact(context);
     final topInset = !hasToolbar
         ? 0.0
@@ -85,7 +110,11 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
         ? Toolbar.rowHeight
         : Toolbar.rowHeight * 2;
     final tabs = ToolbarTabs(
-      ['Overview', fileCount == null ? 'Files' : 'Files $fileCount'],
+      [
+        'Overview',
+        fileCount == null ? 'Files' : 'Files $fileCount',
+        commentCount == null ? 'Comments' : 'Comments $commentCount',
+      ],
       selected: _tab,
       fillsRow: !isWide,
       onSelected: _choose,
@@ -104,6 +133,13 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
                 title: title ?? label,
                 subtitle: title == null ? null : Text(label),
                 actions: [
+                  if (isOpen)
+                    ToolbarButton(
+                      icon: Icons.edit_outlined,
+                      tooltip: 'Edit title and description',
+                      onPressed: () =>
+                          unawaited(context.push(editPath(widget.id))),
+                    ),
                   if (isWide)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -113,6 +149,15 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
                 secondRow: isWide ? null : tabs,
               ),
             ),
+      bottomBar: switch (_tab) {
+        0 when isOpen => ReviewBar(pullRequest!),
+        2 when threads != null => CommentComposer(
+          widget.id,
+          target: _target,
+          onClose: () => setState(() => _target = onPullRequest),
+        ),
+        _ => null,
+      },
       // Keeps clear of a camera beside the screen. The lists themselves keep
       // clear of the bottom edge.
       child: SafeArea(
@@ -145,6 +190,18 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
                   showsBars: _showsBars,
                 ),
               ),
+            ),
+            _listen(
+              tab: 2,
+              topInset: topInset,
+              child: !_hasOpenedComments
+                  ? const SizedBox()
+                  : CommentsView(
+                      widget.id,
+                      topInset: topInset,
+                      target: _target,
+                      onTarget: (target) => setState(() => _target = target),
+                    ),
             ),
           ],
         ),

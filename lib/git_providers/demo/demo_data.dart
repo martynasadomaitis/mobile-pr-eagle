@@ -1,6 +1,8 @@
 import '../../core/models.dart';
 import 'demo_code.dart';
+import 'demo_comments.dart';
 import 'demo_files.dart';
+import 'demo_people.dart';
 
 const demoWorkspace = 'acme-pay';
 
@@ -10,24 +12,17 @@ class DemoPullRequest {
     this.files = const [],
     this.builds = const [BuildResult('Build #1907', BuildState.passed)],
     this.hasConflicts = false,
+    this.comments = generatedComments,
   });
 
   final PullRequest pullRequest;
   final List<DemoFile> files;
   final List<BuildResult> builds;
   final bool hasConflicts;
-}
 
-const _me = Person(id: 'me', name: 'Milda E.', isMe: true);
-const _rasa = Person(id: 'rasa', name: 'Rasa K.');
-const _jonas = Person(id: 'jonas', name: 'Jonas L.');
-const _tomas = Person(id: 'tomas', name: 'Tomas S.');
-const _asta = Person(id: 'asta', name: 'Asta M.');
-const _nojus = Person(id: 'nojus', name: 'Nojus V.');
-const _longName = Person(
-  id: 'long',
-  name: 'Maximiliana Konstantinopolska-Featherstonehaugh von Hohenberg',
-);
+  /// Finds places for comments, which takes a while in a long file.
+  final List<Comment> Function(List<DemoFile> files, DateTime now) comments;
+}
 
 const _approved = ReviewState.approved;
 const _changes = ReviewState.changesRequested;
@@ -45,6 +40,11 @@ List<DemoPullRequest> buildDemoData(DateTime now) {
     String description = '',
     int? approvalsNeeded = 2,
     int comments = 0,
+    List<MergeStrategy> strategies = const [
+      MergeStrategy.squash,
+      MergeStrategy.mergeCommit,
+      MergeStrategy.fastForward,
+    ],
   }) => PullRequest(
     id: (repository: '$demoWorkspace/$repository', number: number),
     title: title,
@@ -57,6 +57,8 @@ List<DemoPullRequest> buildDemoData(DateTime now) {
     reviewers: reviewers,
     approvalsNeeded: approvalsNeeded,
     commentCount: comments,
+    mergeStrategies: strategies,
+    deletesSourceBranch: true,
   );
 
   return [
@@ -65,10 +67,10 @@ List<DemoPullRequest> buildDemoData(DateTime now) {
         'billing-api',
         482,
         'Retry failed webhooks with exponential backoff',
-        by: _rasa,
+        by: rasa,
         age: const Duration(minutes: 25),
         branch: 'feature/webhook-retry',
-        reviewers: const [Reviewer(_jonas, _approved), Reviewer(_me)],
+        reviewers: const [Reviewer(jonas, _approved), Reviewer(me)],
         comments: 5,
         description: '''
 Webhook deliveries that fail with a 5xx or a timeout are now retried up to 5 times. The wait doubles after each attempt.
@@ -77,16 +79,17 @@ Webhook deliveries that fail with a 5xx or a timeout are now retried up to 5 tim
 - Attempts are stored for the audit log''',
       ),
       files: webhookFiles,
+      comments: (_, now) => webhookComments(now),
     ),
     DemoPullRequest(
       pullRequest: pullRequest(
         'billing-web',
         479,
         'Show VAT breakdown on invoices',
-        by: _jonas,
+        by: jonas,
         age: const Duration(hours: 2),
         branch: 'feature/vat-breakdown',
-        reviewers: const [Reviewer(_me), Reviewer(_asta)],
+        reviewers: const [Reviewer(me), Reviewer(asta)],
         comments: 2,
         description: '''
 ## Why
@@ -112,7 +115,7 @@ const byRate = groupBy(lines, (line) => line.vatRate);
 ![Invoice with two VAT rates](https://example.com/invoice.png)''',
       ),
       files: [
-        generatedFile('src/invoice/InvoicePage.tsx', 88, 41, comments: 2),
+        generatedFile('src/invoice/InvoicePage.tsx', 88, 41),
         generatedFile(
           'src/invoice/VatBreakdown.tsx',
           74,
@@ -126,16 +129,17 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         BuildResult('Build #841', BuildState.passed),
         BuildResult('Visual tests', BuildState.running),
       ],
+      comments: (_, now) => wideComments(now),
     ),
     DemoPullRequest(
       pullRequest: pullRequest(
         'ledger-core',
         131,
         'Upgrade Postgres driver to 8.x',
-        by: _tomas,
+        by: tomas,
         age: const Duration(hours: 5),
         branch: 'chore/postgres-8',
-        reviewers: const [Reviewer(_me), Reviewer(_rasa)],
+        reviewers: const [Reviewer(me), Reviewer(rasa)],
       ),
       files: [
         generatedFile('package.json', 1, 1),
@@ -154,10 +158,10 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'billing-api',
         476,
         'Validate IBAN before saving payout details',
-        by: _asta,
+        by: asta,
         age: const Duration(hours: 26),
         branch: 'feature/iban-check',
-        reviewers: const [Reviewer(_me, _approved), Reviewer(_tomas)],
+        reviewers: const [Reviewer(me, _approved), Reviewer(tomas)],
         comments: 3,
         description: 'Uses the *mod 97* check. No request to the bank.',
       ),
@@ -177,11 +181,12 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'ledger-core',
         129,
         'Lock ledger rows during month-end close',
-        by: _nojus,
+        by: nojus,
         age: const Duration(hours: 30),
         branch: 'fix/month-end-lock',
-        reviewers: const [Reviewer(_me, _changes), Reviewer(_tomas)],
-        comments: 6,
+        reviewers: const [Reviewer(me, _changes), Reviewer(tomas)],
+        // One more was deleted.
+        comments: 5,
         description: 'Prevents entries from being added while a month closes.',
       ),
       files: [
@@ -194,10 +199,10 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'reports',
         92,
         'Add a filter for refunded payments',
-        by: _jonas,
+        by: jonas,
         age: const Duration(hours: 50),
         branch: 'feature/refund-filter',
-        reviewers: const [Reviewer(_me, _approved)],
+        reviewers: const [Reviewer(me, _approved)],
         comments: 1,
       ),
       files: [generatedFile('src/filters.ts', 58, 4, comments: 1)],
@@ -207,12 +212,12 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'billing-api',
         471,
         'Cache exchange rates for one hour',
-        by: _me,
+        by: me,
         age: const Duration(hours: 27),
         branch: 'feature/cache-rates',
         reviewers: const [
-          Reviewer(_rasa, _approved),
-          Reviewer(_jonas, _approved),
+          Reviewer(rasa, _approved),
+          Reviewer(jonas, _approved),
         ],
         comments: 4,
         description: 'Cuts requests to the rates service by about 95%.',
@@ -233,10 +238,10 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'reports',
         88,
         'Remove the legacy CSV export',
-        by: _me,
+        by: me,
         age: const Duration(hours: 74),
         branch: 'chore/remove-csv',
-        reviewers: const [Reviewer(_asta, _approved), Reviewer(_nojus)],
+        reviewers: const [Reviewer(asta, _approved), Reviewer(nojus)],
         comments: 1,
       ),
       files: [
@@ -249,10 +254,10 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'billing-web',
         465,
         'Split settings page into sections',
-        by: _nojus,
+        by: nojus,
         age: const Duration(hours: 98),
         branch: 'feature/settings-sections',
-        reviewers: const [Reviewer(_rasa, _changes), Reviewer(_asta)],
+        reviewers: const [Reviewer(rasa, _changes), Reviewer(asta)],
         comments: 11,
       ),
       files: [
@@ -278,10 +283,10 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'Rename every icon to match the names that designers use in the '
             'shared library, replace old images with vector versions, and '
             'remove the ones that no screen has used since the 2024 redesign',
-        by: _longName,
+        by: longName,
         age: const Duration(days: 12),
         branch: 'feature/rename-all-icons-to-match-the-shared-design-library',
-        reviewers: const [Reviewer(_longName, _approved), Reviewer(_me)],
+        reviewers: const [Reviewer(longName, _approved), Reviewer(me)],
         approvalsNeeded: null,
         comments: 100,
       ),
@@ -323,10 +328,11 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         'reports',
         95,
         'Start a nightly job',
-        by: _me,
+        by: me,
         age: const Duration(days: 45),
         branch: 'feature/nightly',
         approvalsNeeded: 0,
+        strategies: MergeStrategy.values,
       ),
       builds: const [],
     ),

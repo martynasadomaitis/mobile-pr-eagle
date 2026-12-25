@@ -8,15 +8,43 @@ class DemoFile {
     this.file, {
     List<String> Function()? lines,
     this.endsWithBreak = true,
+    this.commentCount = 0,
   }) : _build = lines ?? (() => []);
 
   final ChangedFile file;
   final bool endsWithBreak;
+
+  /// How many comments to make up for it.
+  final int commentCount;
   final List<String> Function() _build;
 
   /// The whole file with its changes. Like in a diff, every line starts with a
   /// space, a plus or a minus. Built when needed, because some are very long.
   late final List<String> _lines = _build();
+
+  /// Every run of added or of removed lines.
+  List<FileLines> get changes {
+    final changes = <FileLines>[];
+    var oldNumber = 1, newNumber = 1;
+    for (final line in _lines) {
+      final sign = line[0];
+      if (sign != ' ') {
+        final side = sign == '-' ? FileSide.old : FileSide.now;
+        final number = sign == '-' ? oldNumber : newNumber;
+        final before = changes.lastOrNull;
+        if (before != null &&
+            before.side == side &&
+            before.last == number - 1) {
+          changes.last = (side: side, first: before.first, last: number);
+        } else {
+          changes.add((side: side, first: number, last: number));
+        }
+      }
+      if (sign != '+') oldNumber++;
+      if (sign != '-') newNumber++;
+    }
+    return changes;
+  }
 
   /// The changed file.
   String get content {
@@ -96,7 +124,6 @@ DemoFile writtenFile(
   String path,
   String source, {
   FileChange change = FileChange.modified,
-  int comments = 0,
   bool endsWithBreak = true,
 }) {
   final lines = source.split('\n').sublist(1);
@@ -108,7 +135,6 @@ DemoFile writtenFile(
       change: change,
       fingerprint: '$path+$added-$removed',
       lines: (added: added, removed: removed),
-      commentCount: comments,
     ),
     lines: () => lines,
     endsWithBreak: endsWithBreak,
@@ -133,8 +159,8 @@ DemoFile generatedFile(
     change: change,
     fingerprint: '$oldPath>$path+$added-$removed',
     lines: (added: added, removed: removed),
-    commentCount: comments,
   ),
+  commentCount: comments,
   lines: () {
     final isWhole = change == FileChange.added || change == FileChange.deleted;
     final unchanged = isWhole ? 0 : math.max(length, added + removed);

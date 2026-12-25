@@ -24,10 +24,17 @@ enum ReviewState { notReviewed, approved, changesRequested }
 
 @immutable
 class Reviewer {
-  const Reviewer(this.person, [this.state = ReviewState.notReviewed]);
+  const Reviewer(
+    this.person, [
+    this.state = ReviewState.notReviewed,
+    this.isAsked = true,
+  ]);
 
   final Person person;
   final ReviewState state;
+
+  /// False for someone who reviews without having been asked to.
+  final bool isAsked;
 }
 
 /// A pull request at one commit. Data that belongs to a commit stays valid
@@ -35,6 +42,16 @@ class Reviewer {
 typedef Revision = ({PullRequestId id, String commit});
 
 enum PullRequestState { open, merged, declined }
+
+/// How the commits of a pull request end up in the destination branch.
+enum MergeStrategy {
+  mergeCommit,
+  squash,
+  fastForward,
+  squashFastForward,
+  rebaseFastForward,
+  rebaseMerge,
+}
 
 @immutable
 class PullRequest {
@@ -51,6 +68,8 @@ class PullRequest {
     this.reviewers = const [],
     this.approvalsNeeded,
     this.commentCount = 0,
+    this.mergeStrategies = const [MergeStrategy.mergeCommit],
+    this.deletesSourceBranch = false,
   });
 
   final PullRequestId id;
@@ -72,10 +91,65 @@ class PullRequest {
   final int? approvalsNeeded;
   final int commentCount;
 
+  /// The ones that the destination branch allows, with its default first.
+  final List<MergeStrategy> mergeStrategies;
+
+  /// Whether the author wants the source branch deleted after merging.
+  final bool deletesSourceBranch;
+
   Revision get revision => (id: id, commit: commit);
 
   int get approvals =>
       reviewers.where((r) => r.state == ReviewState.approved).length;
+
+  bool get isApprovedByMe =>
+      reviewers.any((r) => r.person.isMe && r.state == ReviewState.approved);
+
+  /// This with the approval of the signed-in user given or taken back.
+  /// [me] is needed only by someone who does not review it yet.
+  PullRequest withMyApproval({required bool isApproved, Person? me}) {
+    final mine = reviewers.where((r) => r.person.isMe).firstOrNull;
+    final isAsked = mine?.isAsked ?? false;
+    final now = isAsked || isApproved
+        ? Reviewer(
+            mine?.person ??
+                me ??
+                const Person(id: 'me', name: 'You', isMe: true),
+            isApproved ? ReviewState.approved : ReviewState.notReviewed,
+            isAsked,
+          )
+        : null;
+    return copyWith(
+      reviewers: [
+        for (final reviewer in reviewers)
+          if (reviewer != mine) reviewer else ?now,
+        if (mine == null) ?now,
+      ],
+    );
+  }
+
+  PullRequest copyWith({
+    String? title,
+    String? description,
+    PullRequestState? state,
+    List<Reviewer>? reviewers,
+    int? commentCount,
+  }) => PullRequest(
+    id: id,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    author: author,
+    createdOn: createdOn,
+    state: state ?? this.state,
+    sourceBranch: sourceBranch,
+    destinationBranch: destinationBranch,
+    commit: commit,
+    reviewers: reviewers ?? this.reviewers,
+    approvalsNeeded: approvalsNeeded,
+    commentCount: commentCount ?? this.commentCount,
+    mergeStrategies: mergeStrategies,
+    deletesSourceBranch: deletesSourceBranch,
+  );
 }
 
 typedef LineCounts = ({int added, int removed});
@@ -109,7 +183,6 @@ class ChangedFile {
     this.oldPath,
     this.lines = (added: 0, removed: 0),
     this.isBinary = false,
-    this.commentCount = 0,
   });
 
   final String path;
@@ -122,7 +195,6 @@ class ChangedFile {
   final String fingerprint;
   final LineCounts lines;
   final bool isBinary;
-  final int commentCount;
 
   String get name => path.split('/').last;
 
@@ -141,4 +213,58 @@ class ChangedFile {
 
   @override
   int get hashCode => Object.hash(path, oldPath, change, fingerprint);
+}
+
+/// The file before and after the change.
+enum FileSide { old, now }
+
+/// Lines of a file, by their number on one side of the change.
+typedef FileLines = ({FileSide side, int first, int last});
+
+/// What a comment is about: a whole file, or some of its lines.
+typedef CommentPlace = ({String path, FileLines? lines});
+
+@immutable
+class Comment {
+  const Comment({
+    required this.id,
+    required this.author,
+    required this.createdOn,
+    required this.text,
+    this.replyTo,
+    this.place,
+    this.isOutdated = false,
+    this.isDeleted = false,
+  });
+
+  final String id;
+  final Person author;
+  final DateTime createdOn;
+
+  /// Markdown source.
+  final String text;
+
+  /// The id of the comment that this one answers.
+  final String? replyTo;
+
+  /// Null for a comment on the pull request as a whole. Replies have the place
+  /// of the comment they answer.
+  final CommentPlace? place;
+
+  /// Whether the lines have changed since, so that they cannot be shown.
+  final bool isOutdated;
+
+  /// Deleted comments are still there while they have replies.
+  final bool isDeleted;
+
+  Comment copyWith({String? text, bool? isDeleted}) => Comment(
+    id: id,
+    author: author,
+    createdOn: createdOn,
+    text: text ?? this.text,
+    replyTo: replyTo,
+    place: place,
+    isOutdated: isOutdated,
+    isDeleted: isDeleted ?? this.isDeleted,
+  );
 }

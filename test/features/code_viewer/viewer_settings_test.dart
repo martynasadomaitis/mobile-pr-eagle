@@ -11,7 +11,8 @@ void main() {
   Future<ProviderContainer> open() async {
     final container = ProviderContainer.test()
       ..read(showsAllLinesProvider)
-      ..read(splitProvider);
+      ..read(splitProvider)
+      ..read(zoomProvider);
     await pumpEventQueue();
     return container;
   }
@@ -20,12 +21,15 @@ void main() {
     final first = await open();
     expect(first.read(showsAllLinesProvider), isFalse);
     expect(first.read(splitProvider), 0.5);
+    expect(first.read(zoomProvider), 1);
     await first.read(showsAllLinesProvider.notifier).choose(true);
     await first.read(splitProvider.notifier).choose(0.3);
+    await first.read(zoomProvider.notifier).choose(1.4);
 
     final second = await open();
     expect(second.read(showsAllLinesProvider), isTrue);
     expect(second.read(splitProvider), 0.3);
+    expect(second.read(zoomProvider), 1.4);
   });
 
   test('a choice made while loading is kept', () async {

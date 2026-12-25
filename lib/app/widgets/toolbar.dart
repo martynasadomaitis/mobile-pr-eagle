@@ -241,11 +241,15 @@ class ToolbarScreen extends StatefulWidget {
     super.key,
     required this.toolbar,
     required this.backgroundColor,
+    this.bottomBar,
     required this.child,
   });
 
   final Widget? toolbar;
   final Color backgroundColor;
+
+  /// Stays below the content and above the keyboard.
+  final Widget? bottomBar;
 
   /// Has to leave room at the top for the toolbar.
   final Widget child;
@@ -294,6 +298,19 @@ class _ToolbarScreenState extends State<ToolbarScreen> {
     ),
     child: Scaffold(
       backgroundColor: widget.backgroundColor,
+      bottomNavigationBar: switch (widget.bottomBar) {
+        null => null,
+        final bar => Material(
+          color: AppColors.surface,
+          shape: const Border(top: BorderSide(color: AppColors.divider)),
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: SafeArea(top: false, child: bar),
+          ),
+        ),
+      },
       body: Column(
         children: [
           // Stays behind the status bar when the toolbar hides.

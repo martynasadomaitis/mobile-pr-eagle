@@ -5,10 +5,11 @@ import '../../app/theme.dart';
 import '../../app/widgets/avatar.dart';
 import '../../app/widgets/ends.dart';
 import '../../app/widgets/load_error.dart';
+import '../../app/widgets/markdown_text.dart';
 import '../../core/age.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
-import 'markdown_text.dart';
+import '../comments/comments.dart';
 import 'pull_request_title.dart';
 
 /// Title, description, reviewers, builds and conflicts.
@@ -22,12 +23,15 @@ class OverviewView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final provider = pullRequestProvider(pullRequest.id);
     final description = pullRequest.description.trim();
     return RefreshIndicator(
       edgeOffset: topInset,
       onRefresh: () => refreshOrTell(context, () {
         // Also loads the files, builds and conflicts again.
-        ref.invalidate(pullRequestProvider(pullRequest.id));
+        ref
+          ..invalidate(commentsProvider(pullRequest.id))
+          ..invalidate(provider);
         return ref.read(changedFilesProvider(pullRequest.id).future);
       }),
       child: ListView(
@@ -37,6 +41,18 @@ class OverviewView extends ConsumerWidget {
           bottom: MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          // What the page shows can be from before the last action.
+          if (ref.watch(provider).hasFailed)
+            _Section(
+              children: [
+                _CheckRow(
+                  'Latest version',
+                  status: null,
+                  failed: true,
+                  onRetry: () => ref.invalidate(provider),
+                ),
+              ],
+            ),
           _Section(
             spacing: 10,
             children: [
@@ -148,7 +164,7 @@ class _Reviewers extends StatelessWidget {
         ),
         if (pullRequest.reviewers.isEmpty)
           const Text(
-            'Nobody was asked to review this.',
+            'Nobody has reviewed this.',
             style: TextStyle(fontSize: 15, color: AppColors.mutedInk),
           ),
         for (final reviewer in pullRequest.reviewers) _reviewer(reviewer),

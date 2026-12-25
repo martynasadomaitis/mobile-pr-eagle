@@ -4,7 +4,7 @@ PR Eagle is a Flutter app for reviewing pull requests on a phone. Bitbucket Clou
 
 Design: [PR Eagle mobile app draft](https://claude.ai/artifact/6oKunsyps1JjuFLjKzrzka)
 
-Status: steps 1, 3 and 4 are built. In step 2, a prototype of the code viewer was tried on a real phone. The measured speed there and the Bitbucket API check are still open.
+Status: steps 1, 3, 4 and 5 are built. In step 2, a prototype of the code viewer was tried on a real phone. The measured speed there and the Bitbucket API check are still open.
 
 ## Decisions
 
@@ -52,7 +52,7 @@ lib/
 - Screens depend only on the `GitProvider` interface, never on Bitbucket types. Adding another provider later means adding a folder under `git_providers/`.
 - `GitProvider` covers workspaces, repositories, pull requests, changed files, diffs, file content, comments and review actions.
 - Failed requests are not repeated automatically, because that would hide errors and use up the request limit. The user decides when to try again.
-- Each provider turns its own errors into a shared set: signed out, no permission, not found, conflict, rate limited, offline.
+- Each provider turns its own errors into a shared set: signed out, no permission, not found, conflict, rate limited, offline, and refused, which has the site's own reason.
 
 | Need | Choice |
 |---|---|

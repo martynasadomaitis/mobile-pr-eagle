@@ -12,6 +12,8 @@ import '../../app/widgets/load_error.dart';
 import '../../app/widgets/toolbar.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
+import '../comments/comment_threads.dart';
+import '../comments/comments.dart';
 import '../reviewed_files/reviewed_files.dart';
 import '../reviewed_files/toggle_reviewed.dart';
 import 'file_tree.dart';
@@ -68,6 +70,13 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
             )
           : const Center(child: CircularProgressIndicator());
     }
+    final comments = <String, int>{};
+    for (final thread
+        in ref.watch(threadsProvider(widget.id)) ?? const <CommentThread>[]) {
+      final path = thread.place?.path;
+      if (path == null) continue;
+      comments[path] = (comments[path] ?? 0) + thread.count;
+    }
     final marks = reviewedFilesProvider(widget.id);
     final loadedMarks = ref.watch(marks);
     // Null until loaded. A tap before that could remove a mark not shown yet.
@@ -95,7 +104,9 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
           edgeOffset: topInset,
           onRefresh: () => refreshOrTell(context, () {
             if (loadedMarks.hasFailed) ref.invalidate(marks);
-            ref.invalidate(pullRequestProvider(widget.id));
+            ref
+              ..invalidate(commentsProvider(widget.id))
+              ..invalidate(pullRequestProvider(widget.id));
             return ref.read(provider.future);
           }),
           child: ListView.builder(
@@ -130,6 +141,7 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
                   // Matches appear as a flat list.
                   depth: query.isEmpty ? row.depth : 0,
                   showFolder: query.isNotEmpty,
+                  commentCount: comments[row.file.path] ?? 0,
                   isReviewed: reviewed?.contains(row.file) ?? false,
                   onReviewed: reviewed == null
                       ? null
@@ -287,6 +299,7 @@ class _FileTile extends StatelessWidget {
     this.file, {
     required this.depth,
     required this.showFolder,
+    required this.commentCount,
     required this.isReviewed,
     required this.onReviewed,
     required this.onOpen,
@@ -295,6 +308,7 @@ class _FileTile extends StatelessWidget {
   final ChangedFile file;
   final int depth;
   final bool showFolder;
+  final int commentCount;
   final bool isReviewed;
   final VoidCallback? onReviewed;
   final VoidCallback onOpen;
@@ -353,7 +367,7 @@ class _FileTile extends StatelessWidget {
           child: Row(
             spacing: 7,
             children: [
-              if (file.commentCount > 0) CommentCount(file.commentCount),
+              if (commentCount > 0) CommentCount(commentCount),
               if (file.isBinary)
                 const Text(
                   'binary',

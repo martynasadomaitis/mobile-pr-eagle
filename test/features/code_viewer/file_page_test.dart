@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/core/diff.dart';
+import 'package:pr_eagle/core/models.dart';
 import 'package:pr_eagle/features/code_viewer/code_colors.dart';
 import 'package:pr_eagle/features/code_viewer/code_document.dart';
 import 'package:pr_eagle/features/code_viewer/file_page.dart';

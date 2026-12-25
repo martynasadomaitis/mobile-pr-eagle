@@ -136,6 +136,23 @@ class FileDiff {
     );
   }
 
+  /// The number of an old line in the changed file. A removed line gives the
+  /// number of the line before it, which can be 0.
+  int newNumberAt(int oldNumber) {
+    var shift = 0;
+    for (final block in blocks) {
+      if (oldNumber < block.oldStart) break;
+      var oldEnd = block.oldStart, newEnd = block.newStart;
+      for (final DiffLine(oldNumber: old, newNumber: now) in block.lines) {
+        if (old == oldNumber) return now ?? newEnd - 1;
+        if (old != null) oldEnd++;
+        if (now != null) newEnd++;
+      }
+      shift = newEnd - oldEnd;
+    }
+    return oldNumber + shift;
+  }
+
   /// Whether this diff leads to [content], the lines of the changed file.
   bool leadsTo(List<String> content) {
     for (final block in blocks) {

@@ -13,6 +13,11 @@ final splitProvider = NotifierProvider<StoredSetting<double>, double>(
   () => StoredSetting('viewer/split', 0.5),
 );
 
+/// How large the code is, where 1 is 100%.
+final zoomProvider = NotifierProvider<StoredSetting<double>, double>(
+  () => StoredSetting('viewer/zoom', 1),
+);
+
 /// A choice that applies to every file and is kept on this phone. When the
 /// phone cannot store it, it lasts until the app closes.
 class StoredSetting<T extends Object> extends Notifier<T> {

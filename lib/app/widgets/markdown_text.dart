@@ -5,17 +5,22 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../app/theme.dart';
+import '../theme.dart';
 
 /// Markdown written by a user. Links open in the browser.
 class MarkdownText extends StatelessWidget {
-  const MarkdownText(this.source, {super.key});
+  const MarkdownText(this.source, {super.key, this.isSmall = false});
 
   final String source;
 
+  /// Whether to take little space, as in a comment.
+  final bool isSmall;
+
   @override
   Widget build(BuildContext context) {
-    const text = TextStyle(fontSize: 16, height: 1.5, color: AppColors.ink);
+    final text = isSmall
+        ? const TextStyle(fontSize: 14, height: 19 / 14, color: AppColors.ink)
+        : const TextStyle(fontSize: 16, height: 1.5, color: AppColors.ink);
     TextStyle heading(double size) =>
         text.copyWith(fontSize: size, height: 1.3, fontWeight: FontWeight.w700);
     return MarkdownBody(
@@ -34,8 +39,11 @@ class MarkdownText extends StatelessWidget {
         listBullet: text,
         // Room for two digits.
         listIndent: MediaQuery.textScalerOf(context).scale(28),
-        tableHead: text.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
-        tableBody: text.copyWith(fontSize: 14),
+        tableHead: text.copyWith(
+          fontSize: isSmall ? 13 : 14,
+          fontWeight: FontWeight.w600,
+        ),
+        tableBody: text.copyWith(fontSize: isSmall ? 13 : 14),
         tableBorder: TableBorder.all(color: AppColors.divider),
         tableCellsPadding: const EdgeInsets.symmetric(
           horizontal: 10,
@@ -43,21 +51,21 @@ class MarkdownText extends StatelessWidget {
         ),
         // Wide tables scroll sideways.
         tableColumnWidth: const IntrinsicColumnWidth(),
-        h1: heading(21),
-        h2: heading(18),
-        h3: heading(16),
+        h1: heading(isSmall ? 17 : 21),
+        h2: heading(isSmall ? 16 : 18),
+        h3: heading(isSmall ? 15 : 16),
         a: const TextStyle(
           color: AppColors.link,
           decoration: TextDecoration.underline,
         ),
-        code: const TextStyle(
+        code: TextStyle(
           fontFamily: AppFonts.code,
           fontFeatures: AppFonts.codeFeatures,
-          fontSize: 13,
+          fontSize: isSmall ? 12 : 13,
           color: AppColors.ink,
           backgroundColor: AppColors.ground,
         ),
-        codeblockPadding: const EdgeInsets.all(10),
+        codeblockPadding: EdgeInsets.all(isSmall ? 6 : 10),
         codeblockDecoration: const BoxDecoration(
           color: AppColors.ground,
           borderRadius: BorderRadius.all(Radius.circular(8)),
@@ -66,7 +74,7 @@ class MarkdownText extends StatelessWidget {
         blockquoteDecoration: const BoxDecoration(
           border: Border(left: BorderSide(color: AppColors.outline, width: 3)),
         ),
-        blockSpacing: 8,
+        blockSpacing: isSmall ? 5 : 8,
       ),
     );
   }

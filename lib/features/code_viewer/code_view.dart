@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme.dart';
+import '../../app/widgets/scroll_to_show.dart';
 import 'change_track.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
@@ -18,7 +19,10 @@ import 'sliver_rows.dart';
 /// Connects a toolbar to the [CodeView] it belongs to. A view that replaces
 /// another one with the same controller keeps its zoom and place in the file.
 class CodeViewController extends ChangeNotifier {
-  CodeViewController({this._zoom = 1});
+  CodeViewController({this._zoom = 1, this.onZoom});
+
+  /// Called when the reader has chosen another [zoom].
+  final ValueChanged<double>? onZoom;
 
   CodeViewState? _view;
   _Place? _place;
@@ -39,6 +43,7 @@ class CodeViewController extends ChangeNotifier {
     // Without code on screen, the next code starts at this zoom.
     final view = _view;
     view == null ? _update(zoom: 1) : view.resetZoom();
+    onZoom?.call(1);
   }
 
   void previousChange() => _view?._goToChange(-1);
@@ -98,6 +103,9 @@ class CodeView extends StatefulWidget {
     this.split = 0.5,
     this.onSplit,
     this.onComment,
+    this.focus,
+    this.focusedInset,
+    this.isFocusHigh = false,
   }) : assert(oldLines == null || oldLines.length == lines.length);
 
   final List<CodeLine?> lines;
@@ -129,8 +137,20 @@ class CodeView extends StatefulWidget {
   /// Called when the reader has dragged the separator to another [split].
   final ValueChanged<double>? onSplit;
 
-  /// Called with the first and last selected line index.
-  final void Function(int first, int last)? onComment;
+  /// Called with the first and last index of the lines to comment on, after
+  /// tapping a line number or choosing it for selected text. The column is 0
+  /// for [oldLines] when there are any.
+  final void Function(int column, int first, int last)? onComment;
+
+  /// The first and last index of lines that the reader is writing about. They
+  /// are marked, and stay in sight when the keyboard opens.
+  final (int, int)? focus;
+
+  /// The key of something in [insets] that has to stay in sight instead.
+  final GlobalKey? focusedInset;
+
+  /// Whether to show that in the upper half, with room for what follows it.
+  final bool isFocusHigh;
 
   static const minZoom = 0.6;
   static const maxZoom = 2.5;
@@ -259,6 +279,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     _findChanges();
     _scroll.addListener(_hideMenu);
     _scrollY.addListener(_updateToolbar);
+    _scrollY.addListener(_noteMove);
     _attachController();
   }
 
@@ -283,7 +304,10 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     }
     if (identical(oldWidget.lines, widget.lines) &&
         identical(oldWidget.oldLines, widget.oldLines)) {
-      _segments = _buildSegments();
+      void replace() => _segments = _buildSegments();
+      // Comments that arrive late must not move the code. At the very top they
+      // may, or a message there would stay out of sight.
+      !_scrollY.hasClients || _y <= 0 ? replace() : _keepingPlace(replace);
     } else {
       final columns = _columnsOf(widget);
       final sameText = selection.replaceLines(columns);
@@ -306,6 +330,10 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
       } else {
         _keepingPlace(replace);
       }
+    }
+    if (oldWidget.focus != widget.focus ||
+        oldWidget.focusedInset != widget.focusedInset) {
+      _afterFrame(_revealFocus);
     }
     _attachController();
   }
@@ -506,7 +534,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   /// Runs [change], which moves lines, and keeps the first ones where they are.
   void _keepingPlace(VoidCallback change) {
     if (!_scrollY.hasClients) return change();
-    final place = _place;
+    final place = _place, before = _y;
     final isMoving = _isScrolling && _pointers.isEmpty;
     // An arrow is on its way to this line.
     final goal = _currentChange == null || !isMoving
@@ -520,13 +548,61 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
       // The heights of comments are known only now.
       final offset = _offsetOfPlace(place);
       // Any movement still aims at a place among the old lines.
-      if ((offset - _y).abs() > 1 || isMoving) _scrollY.jumpTo(offset);
+      final hasMoved = (offset - before).abs() > 1;
+      if ((offset - _y).abs() > 1 || isMoving && hasMoved) {
+        _scrollY.jumpTo(offset);
+      }
       if (goal == null) return;
       final index = _changes.indexWhere(
         (change) => _lineOfChange(change) == goal,
       );
       if (index >= 0) _moveToChange(index);
     });
+  }
+
+  /// Whether the code was moved after the last layout. Positions on the screen
+  /// are out of date then, until the next one.
+  bool _movedAfterLayout = false;
+
+  void _noteMove() {
+    if (_movedAfterLayout ||
+        SchedulerBinding.instance.schedulerPhase !=
+            SchedulerPhase.postFrameCallbacks) {
+      return;
+    }
+    _movedAfterLayout = true;
+    _afterFrame(() => _movedAfterLayout = false);
+  }
+
+  /// Scrolls as far as needed to show what the reader writes about.
+  void _revealFocus() {
+    if (_movedAfterLayout) return _afterFrame(_revealFocus);
+    if (_pinching || !_scrollY.hasClients) return;
+    final double top, bottom;
+    final area = _area.currentContext?.findRenderObject();
+    final inset = widget.focusedInset?.currentContext?.findRenderObject();
+    if (inset is RenderBox && area != null) {
+      top = inset.localToGlobal(Offset.zero, ancestor: area).dy;
+      bottom = top + inset.size.height;
+    } else if (widget.focus case (
+      final first,
+      final last,
+    ) when last < _rows.length) {
+      top = _topOfRow(first) - _y;
+      bottom = _bottomOfRow(last) - _y;
+    } else {
+      return;
+    }
+    final from = widget.topInset;
+    final end = _viewport.height - widget.bottomInset - 8;
+    final by = scrollToShow(
+      top,
+      bottom,
+      from: from,
+      to: widget.isFocusHigh ? (from + end) / 2 : end,
+    );
+    final offset = (_y + by).clamp(0.0, _maxY);
+    if ((offset - _y).abs() > 1) _scrollY.jumpTo(offset);
   }
 
   /// Tells the first line of a change apart from other lines.
@@ -710,15 +786,6 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     _updateAfterLayout();
   }
 
-  /// How far a finger that holds the grip is from the separator. Holding it
-  /// before dragging is a long press, which would select code elsewhere.
-  double? _heldGrip;
-
-  bool _isOnGrip(Offset local) =>
-      _isSideBySide &&
-      (local.dx - _splitX).abs() <= _Separator.touchWidth / 2 &&
-      (local.dy - _viewport.height / 2).abs() <= _Separator.gripHeight / 2;
-
   void _dragSplitTo(double x) {
     if (_pinching) return;
     _draggingControl = true;
@@ -826,6 +893,34 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
       ? (0, _splitX)
       : (_splitX, _viewport.width);
 
+  /// Whether a place is above, below or between the lines.
+  bool _isOffLines(Offset local) => _anchorAt(local).outside.abs() > 1;
+
+  /// Whether a place is on a widget between the lines.
+  bool _isOnInset(Offset local) {
+    final y = _y + local.dy;
+    bool isBelow(int row) {
+      final top = row < 0 ? widget.topInset : _bottomOfRow(row);
+      return y >= top && y < top + (_insetHeights[row] ?? 0);
+    }
+
+    return isBelow(-1) || _rows.length > 0 && isBelow(_lineAt(y).$1);
+  }
+
+  void _onTapUp(TapUpDetails details) {
+    // The first finger of a quick pinch can count as a tap.
+    if (_pinching) return;
+    if (selection.a != null) return selection.clear();
+    final onComment = widget.onComment, local = details.localPosition;
+    // A tap can also only stop the code from moving.
+    if (onComment == null || _wasMoving) return;
+    if (_rows.length == 0 || _isOffLines(local)) return;
+    final column = _columnAt(local);
+    if (_anchorAt(local).x >= _metrics!.gutterWidth) return;
+    final (row, _) = _lineAt(_y + local.dy);
+    if (_rows.columns[column][row] != null) onComment(column, row, row);
+  }
+
   @visibleForTesting
   CodePosition positionAt(Offset local) => _find(
     local,
@@ -906,6 +1001,9 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
 
   // --- Pinch zoom
 
+  /// Whether the code was moving when a finger touched it, which stops it.
+  bool _wasMoving = false;
+
   void _onPointerDown(PointerDownEvent event) {
     _pointers[event.pointer] = event.localPosition;
     if (_pointers.length == 2 && _rows.length > 0) _startPinch();
@@ -931,6 +1029,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
       if ((_zoom - 1).abs() < 0.04) {
         _setZoom(1, pinch.anchor, _focus);
       }
+      widget.controller?.onZoom?.call(_zoom);
     }
     // Scrolling stays off until every finger is up, so nothing jumps.
     if (_pointers.isEmpty && _pinching) {
@@ -1047,13 +1146,8 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
 
   void _startWordSelection(LongPressStartDetails details) {
     if (_pinching || widget.lines.isEmpty) return;
-    if (_isOnGrip(details.localPosition)) {
-      HapticFeedback.selectionClick();
-      setState(() => _heldGrip = details.localPosition.dx - _splitX);
-      return;
-    }
     // A press on a comment is not meant for the code above it.
-    if (_anchorAt(details.localPosition).outside.abs() > 1) return;
+    if (_isOffLines(details.localPosition)) return;
     HapticFeedback.selectionClick();
     // The selection stays on the side where it starts.
     final column = _columnAt(details.localPosition);
@@ -1093,12 +1187,6 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     } else if (!atEdge && _autoScroll.isActive) {
       _autoScroll.stop();
     }
-  }
-
-  void _endLongPress() {
-    if (_heldGrip == null) return _endDrag();
-    setState(() => _heldGrip = null);
-    _endSplitDrag();
   }
 
   void _endDrag() {
@@ -1261,8 +1349,9 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
               final last = end.offset == 0 && end.line > first
                   ? end.line - 1
                   : end.line;
+              final column = selection.column;
               selection.clear();
-              onComment(first, last);
+              onComment(column, first, last);
             },
           ),
         ContextMenuButtonItem(
@@ -1286,6 +1375,9 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
             constraints.maxHeight,
           );
           if (viewport != _viewport) {
+            // The keyboard takes away room at the bottom.
+            final hidesMore =
+                _viewport.isEmpty || viewport.height < _viewport.height;
             final place = _startPlace;
             _startPlace = null;
             void resize() {
@@ -1307,6 +1399,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
                 if ((offset - _y).abs() > 1) _scrollY.jumpTo(offset);
               });
             }
+            if (hidesMore) _afterFrame(_revealFocus);
           }
           return Stack(
             // Fills the viewer even while the handles are hidden.
@@ -1343,11 +1436,16 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
                   bottom: 0,
                   left: _splitX - _Separator.touchWidth / 2,
                   width: _Separator.touchWidth,
-                  child: _Separator(
-                    x: _splitX,
-                    isHeld: _heldGrip != null,
-                    onDrag: _dragSplitTo,
-                    onDragEnd: _endSplitDrag,
+                  child: _SharedTouch(
+                    // Comments lie over it, and can scroll sideways.
+                    accepts: (local) => !_isOnInset(
+                      local.translate(_splitX - _Separator.touchWidth / 2, 0),
+                    ),
+                    child: _Separator(
+                      x: _splitX,
+                      onDrag: _dragSplitTo,
+                      onDragEnd: _endSplitDrag,
+                    ),
                   ),
                 ),
               _SelectionHandle(view: this, isA: true),
@@ -1360,6 +1458,13 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   }
 
   Widget _buildCode(double viewportWidth) {
+    return _BeforeTouch(
+      onTouch: () => _wasMoving = _isScrolling,
+      child: _buildTouchArea(viewportWidth),
+    );
+  }
+
+  Widget _buildTouchArea(double viewportWidth) {
     return Listener(
       onPointerDown: _onPointerDown,
       onPointerMove: _onPointerMove,
@@ -1372,17 +1477,11 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
           _ => false,
         },
         child: GestureDetector(
-          onTap: () {
-            // The first finger of a quick pinch can count as a tap.
-            if (!_pinching) selection.clear();
-          },
+          onTapUp: _onTapUp,
           onLongPressStart: _startWordSelection,
-          onLongPressMoveUpdate: (details) {
-            final held = _heldGrip, point = details.localPosition;
-            held == null ? _dragTo(point) : _dragSplitTo(point.dx - held);
-          },
-          onLongPressEnd: (_) => _endLongPress(),
-          onLongPressCancel: _endLongPress,
+          onLongPressMoveUpdate: (details) => _dragTo(details.localPosition),
+          onLongPressEnd: (_) => _endDrag(),
+          onLongPressCancel: _endDrag,
           child: ColoredBox(
             color: AppColors.surface,
             child: _withSideScrolls(
@@ -1461,6 +1560,8 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
             left: _leftOfColumn(column) * _zoom,
             width: widths[column] * _zoom,
             child: _SharedTouch(
+              // Comments have content that scrolls sideways by itself.
+              accepts: (local) => !_isOnInset(local),
               child: ExcludeSemantics(
                 child: _SidewaysScrollbar(
                   controller: widget.controller,
@@ -1490,9 +1591,16 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     _updateAfterLayout();
   }
 
-  bool _isFlashed(int row) {
+  /// What lights up a row now, if anything does.
+  Animation<double>? _lightOf(int row) {
+    if (widget.focus case (
+      final first,
+      final last,
+    ) when row >= first && row <= last) {
+      return const AlwaysStoppedAnimation(1);
+    }
     final rows = _flashed;
-    return rows != null && row >= rows.$1 && row <= rows.$2;
+    return rows != null && row >= rows.$1 && row <= rows.$2 ? _flash : null;
   }
 
   Widget _buildRow(int row) => Semantics(
@@ -1506,6 +1614,15 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
             LineKind.removed => 'Removed: ${line.text}',
           },
     }.join('\n'),
+    customSemanticsActions: {
+      if (widget.onComment case final onComment?)
+        const CustomSemanticsAction(label: 'Comment on this line'): () =>
+            onComment(
+              widget.lines[row] == null ? 0 : _rows.columns.length - 1,
+              row,
+              row,
+            ),
+    },
     child: CustomPaint(
       size: Size.infinite,
       painter: CodeRowPainter(
@@ -1517,7 +1634,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
         tintChanges: widget.tintChanges,
         split: _split,
         sideScrolls: _isSideBySide ? _sideScrolls : const [],
-        flash: _isFlashed(row) ? _flash : null,
+        flash: _lightOf(row),
       ),
     ),
   );
@@ -1644,19 +1761,57 @@ class _RenderReportHeight extends RenderProxyBox {
   }
 }
 
+/// Tells about a touch before anything reacts to it.
+class _BeforeTouch extends SingleChildRenderObjectWidget {
+  const _BeforeTouch({required this.onTouch, super.child});
+
+  final VoidCallback onTouch;
+
+  @override
+  _RenderBeforeTouch createRenderObject(BuildContext context) =>
+      _RenderBeforeTouch(onTouch);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderBeforeTouch object) =>
+      object.onTouch = onTouch;
+}
+
+class _RenderBeforeTouch extends RenderProxyBox {
+  _RenderBeforeTouch(this.onTouch);
+
+  VoidCallback onTouch;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    onTouch();
+    return super.hitTest(result, position: position);
+  }
+}
+
 /// Receives touches together with what lies below it.
 class _SharedTouch extends SingleChildRenderObjectWidget {
-  const _SharedTouch({super.child});
+  const _SharedTouch({required this.accepts, super.child});
+
+  /// Leaves other places to what lies below.
+  final bool Function(Offset local) accepts;
 
   @override
   _RenderSharedTouch createRenderObject(BuildContext context) =>
-      _RenderSharedTouch();
+      _RenderSharedTouch(accepts);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSharedTouch object) =>
+      object.accepts = accepts;
 }
 
 class _RenderSharedTouch extends RenderProxyBox {
+  _RenderSharedTouch(this.accepts);
+
+  bool Function(Offset local) accepts;
+
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    super.hitTest(result, position: position);
+    if (accepts(position)) super.hitTest(result, position: position);
     // Lets the search for what was touched go on.
     return false;
   }
@@ -1693,18 +1848,13 @@ class _StickyLeft extends StatelessWidget {
 class _Separator extends StatefulWidget {
   const _Separator({
     required this.x,
-    required this.isHeld,
     required this.onDrag,
     required this.onDragEnd,
   });
 
   static const touchWidth = 48.0;
-  static const gripHeight = 44.0;
 
   final double x;
-
-  /// Whether a finger moves it after holding it, rather than by a plain drag.
-  final bool isHeld;
 
   /// Called with the new [x].
   final ValueChanged<double> onDrag;
@@ -1716,11 +1866,11 @@ class _Separator extends StatefulWidget {
 
 class _SeparatorState extends State<_Separator> {
   /// How far the finger is from the separator. Null when it is not dragged.
-  double? _grip;
+  double? _distance;
 
   void _end() {
-    if (_grip == null) return;
-    setState(() => _grip = null);
+    if (_distance == null) return;
+    _distance = null;
     widget.onDragEnd();
   }
 
@@ -1731,27 +1881,11 @@ class _SeparatorState extends State<_Separator> {
     // Follows the finger from where it went down.
     dragStartBehavior: DragStartBehavior.down,
     onHorizontalDragStart: (details) =>
-        setState(() => _grip = details.globalPosition.dx - widget.x),
+        _distance = details.globalPosition.dx - widget.x,
     onHorizontalDragUpdate: (details) =>
-        widget.onDrag(details.globalPosition.dx - _grip!),
+        widget.onDrag(details.globalPosition.dx - _distance!),
     onHorizontalDragEnd: (_) => _end(),
     onHorizontalDragCancel: _end,
-    // Shows where to drag, and leaves other touches to the code as well.
-    child: IgnorePointer(
-      child: Center(
-        child: Container(
-          width: 10,
-          height: _Separator.gripHeight,
-          decoration: BoxDecoration(
-            color: _grip == null && !widget.isHeld
-                ? AppColors.outline
-                : AppColors.ink,
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: AppColors.surface, width: 1.5),
-          ),
-        ),
-      ),
-    ),
   );
 }
 

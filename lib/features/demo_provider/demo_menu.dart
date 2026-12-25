@@ -50,6 +50,12 @@ class _DemoMenuState extends ConsumerState<_DemoMenu> {
                 ref.invalidate(pullRequestsProvider);
               },
             ),
+            SwitchListTile(
+              title: const Text('Merge queue'),
+              value: provider.hasMergeQueue,
+              onChanged: (isOn) =>
+                  setState(() => provider.hasMergeQueue = isOn),
+            ),
             ListTile(
               title: const Text('Next request fails'),
               trailing: DropdownButton<GitFailure?>(

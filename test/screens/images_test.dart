@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/app.dart';
 
@@ -44,6 +45,56 @@ void main() {
       await expectImage('viewer_full');
     });
   }
+
+  for (final (shape, size) in [
+    ('portrait', portrait),
+    ('landscape', landscape),
+  ]) {
+    testWidgets('writing in $shape', (tester) async {
+      Future<void> expectImage(String name) => expectLater(
+        find.byType(PrEagleApp),
+        matchesGoldenFile('images/${name}_$shape.png'),
+      );
+
+      await openApp(tester, size: size);
+      await tapText(tester, 'Retry failed webhooks');
+      await tester.tap(find.byTooltip('Edit title and description'));
+      await tester.pumpAndSettle();
+      await expectImage('edit');
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Decline');
+      await expectImage('decline');
+      await tapText(tester, 'Keep it open');
+      await tester.tap(find.text('Merge'));
+      await tester.pumpAndSettle();
+      await expectImage('merge');
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      await tapText(tester, 'Comments 5');
+      await expectImage('comments');
+      await tapText(tester, 'deliver.ts:20');
+      await tapText(tester, '2 replies');
+      await expectImage('thread_in_code');
+      await tapText(tester, 'Reply');
+      tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.4);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'I agree with both.');
+      await tester.pumpAndSettle();
+      await expectImage('reply');
+    });
+  }
+
+  testWidgets('comments with wide content', (tester) async {
+    await openApp(tester);
+    await tapText(tester, 'Show VAT breakdown');
+    await tapText(tester, 'Comments 2');
+    await expectLater(
+      find.byType(PrEagleApp),
+      matchesGoldenFile('images/comments_wide.png'),
+    );
+  });
 
   testWidgets('a narrow side and a change that lights up', (tester) async {
     Future<void> expectImage(String name) => expectLater(

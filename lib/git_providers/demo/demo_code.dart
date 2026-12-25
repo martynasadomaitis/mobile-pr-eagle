@@ -58,9 +58,7 @@ final webhookFiles = [
    userAgent: 'acme-pay-webhooks/1',
    signatureHeader: 'X-Signature',
  };'''),
-  writtenFile(
-    'src/webhooks/backoff.ts',
-    r'''
+  writtenFile('src/webhooks/backoff.ts', r'''
 
 +const FIRST_WAIT = 1_000;
 +const LONGEST_WAIT = 60_000;
@@ -83,10 +81,7 @@ final webhookFiles = [
 +
 +export function totalWait(attempts: number): number {
 +  return attempts < 1 ? 0 : backoff(attempts) + totalWait(attempts - 1);
-+}''',
-    change: FileChange.added,
-    comments: 1,
-  ),
++}''', change: FileChange.added),
   writtenFile('src/webhooks/deliver.ts', r'''
 
 -import { post } from '../http';
@@ -125,7 +120,7 @@ final webhookFiles = [
  
  export function isActive(hook: Hook) {
    return hook.enabled && !hook.deletedAt;
- }''', comments: 3),
+ }'''),
   writtenFile('src/webhooks/legacyRetry.ts', r'''
 
 -export function legacyRetry() {
@@ -151,5 +146,5 @@ final webhookFiles = [
      super(`Could not deliver to ${hookId}`);
    }
  }'''),
-  generatedFile('test/webhooks/deliver.test.ts', 34, 14, comments: 1),
+  generatedFile('test/webhooks/deliver.test.ts', 34, 14),
 ];

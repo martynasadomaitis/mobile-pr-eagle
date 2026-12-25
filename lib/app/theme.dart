@@ -19,6 +19,9 @@ abstract final class AppColors {
   static const removed = Color(0xFFA62B1F);
   static const removedOnInk = Color(0xFFFFB1A6);
   static const removedGround = Color(0xFFFBE3E0);
+
+  /// Behind comments between lines of code.
+  static const commentGround = Color(0xFFFFF1CC);
 }
 
 abstract final class AppFonts {

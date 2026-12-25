@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../core/models.dart';
 import 'file_page.dart';
 
 /// Shows or hides the unchanged lines of a [Gap].

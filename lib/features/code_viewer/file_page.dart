@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../../core/diff.dart';
 import '../../core/highlight/highlighter.dart';
+import '../../core/models.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
 
@@ -50,9 +51,6 @@ class FilePage {
   /// Rows with a line that ends the old or the new file without a line break.
   final Map<int, Set<FileSide>> unfinished;
 }
-
-/// The file before and after the change.
-enum FileSide { old, now }
 
 /// The whole changed file, with marks where lines were added or removed.
 FilePage fullPage(

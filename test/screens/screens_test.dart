@@ -3,8 +3,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/theme.dart';
 import 'package:pr_eagle/app/widgets/avatar.dart';
+import 'package:pr_eagle/app/widgets/markdown_text.dart';
 import 'package:pr_eagle/core/models.dart';
-import 'package:pr_eagle/features/pull_request_overview/markdown_text.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
 

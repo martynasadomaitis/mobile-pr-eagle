@@ -37,14 +37,56 @@ abstract interface class GitProvider {
 
   /// The whole file at this commit. Fails for a deleted file.
   Future<String> fileContent(Revision revision, ChangedFile file);
+
+  /// All comments with their replies, oldest first.
+  Future<List<Comment>> comments(PullRequestId id);
+
+  /// Comments on [place], or on the pull request as a whole. A reply is about
+  /// the same place as the comment it answers.
+  Future<Comment> addComment(
+    PullRequestId id,
+    String text, {
+    CommentPlace? place,
+    String? replyTo,
+  });
+
+  Future<Comment> editComment(PullRequestId id, String commentId, String text);
+
+  Future<void> deleteComment(PullRequestId id, String commentId);
+
+  /// Gives or takes back the approval of the signed-in user.
+  Future<void> setApproved(PullRequestId id, {required bool isApproved});
+
+  Future<void> decline(PullRequestId id);
+
+  Future<MergeResult> merge(PullRequestId id, MergeChoices choices);
+
+  Future<void> editPullRequest(
+    PullRequestId id, {
+    required String title,
+    required String description,
+  });
 }
+
+/// Some Git sites first put a pull request in a queue, where it can wait for a
+/// long time.
+enum MergeResult { merged, queued }
+
+/// What the user chose for a merge. Without a [message], the Git site writes
+/// one if it needs it.
+typedef MergeChoices = ({
+  MergeStrategy strategy,
+  String? message,
+  bool deletesSourceBranch,
+});
 
 enum GitFailure {
   offline('No connection. Check your internet and try again.'),
   signedOut('You are signed out. Sign in again to continue.'),
-  noPermission('You do not have permission to see this.'),
+  noPermission('You do not have permission for this.'),
   notFound('This no longer exists, or you cannot see it.'),
   conflict('Someone else changed this. Load it again to see the changes.'),
+  refused('The Git site did not allow this.'),
   rateLimited('Too many requests. Wait a few minutes and try again.');
 
   const GitFailure(this.message);
@@ -53,9 +95,15 @@ enum GitFailure {
 }
 
 class GitException implements Exception {
-  const GitException(this.failure);
+  const GitException(this.failure, [this.reason]);
 
   final GitFailure failure;
+
+  /// Why, in the words of the Git site.
+  final String? reason;
+
+  /// What to tell the user.
+  String get message => reason ?? failure.message;
 
   @override
   String toString() => 'GitException: ${failure.name}';

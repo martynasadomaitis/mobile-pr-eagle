@@ -82,6 +82,165 @@ void gitProviderTests(GitProvider Function() create) {
     }
   });
 
+  test('has comments that belong to files and to each other', () async {
+    final provider = create();
+    var count = 0;
+    for (final listed in await provider.pullRequests(PullRequestTab.all)) {
+      final comments = await provider.comments(listed.id);
+      final revision = (await provider.pullRequest(listed.id)).revision;
+      final paths = {
+        for (final file in await provider.changedFiles(revision)) file.path,
+      };
+      expect(listed.commentCount, comments.where((c) => !c.isDeleted).length);
+      final byId = <String, Comment>{};
+      for (final comment in comments) {
+        if (comment.replyTo case final parent?) {
+          expect(byId[parent]!.place, comment.place);
+        }
+        if (comment.place case (:final path, :final lines)) {
+          expect(paths, contains(path));
+          if (lines != null) expect(lines.first, lessThanOrEqualTo(lines.last));
+        }
+        byId[comment.id] = comment;
+      }
+      count += comments.length;
+    }
+    expect(count, greaterThan(0));
+  });
+
+  /// An open pull request that somebody else wrote.
+  Future<PullRequest> other(GitProvider provider) async =>
+      (await provider.pullRequests(
+        PullRequestTab.all,
+      )).firstWhere((p) => !p.author.isMe && !p.isApprovedByMe);
+
+  test('adds, answers, changes and deletes comments', () async {
+    final provider = create();
+    final PullRequest(:id, :commentCount, :revision) = await other(provider);
+    final path = (await provider.changedFiles(revision)).first.path;
+    final place = (path: path, lines: (side: FileSide.now, first: 1, last: 2));
+
+    final first = await provider.addComment(id, 'One', place: place);
+    expect((first.text, first.place, first.author.isMe), ('One', place, true));
+    final reply = await provider.addComment(id, 'Two', replyTo: first.id);
+    expect((reply.replyTo, reply.place), (first.id, place));
+    final general = await provider.addComment(id, 'Three');
+    expect(general.place, isNull);
+    expect((await provider.pullRequest(id)).commentCount, commentCount + 3);
+
+    await provider.editComment(id, general.id, 'Three!');
+    Future<Comment?> find(Comment comment) async => (await provider.comments(
+      id,
+    )).where((c) => c.id == comment.id).firstOrNull;
+    expect((await find(general))!.text, 'Three!');
+
+    // A comment with replies stays, without its text.
+    await provider.deleteComment(id, first.id);
+    expect((await find(first))!.isDeleted, isTrue);
+    expect((await find(reply))!.isDeleted, isFalse);
+    await provider.deleteComment(id, general.id);
+    expect(await find(general), isNull);
+    expect((await provider.pullRequest(id)).commentCount, commentCount + 1);
+    await expectLater(
+      provider.deleteComment(id, general.id),
+      throwsGitFailure(GitFailure.notFound),
+    );
+  });
+
+  test("does not change somebody else's comment", () async {
+    final provider = create();
+    for (final PullRequest(:id) in await provider.pullRequests(
+      PullRequestTab.all,
+    )) {
+      final comment = (await provider.comments(
+        id,
+      )).where((c) => !c.author.isMe && !c.isDeleted).firstOrNull;
+      if (comment == null) continue;
+      await expectLater(
+        provider.editComment(id, comment.id, 'Mine now'),
+        throwsGitFailure(GitFailure.noPermission),
+      );
+      return;
+    }
+    fail('Nobody else has commented');
+  });
+
+  test('approves and takes the approval back', () async {
+    final provider = create();
+    for (final PullRequest(:id, :approvals, :reviewers)
+        in (await provider.pullRequests(
+          PullRequestTab.all,
+        )).where((p) => !p.isApprovedByMe)) {
+      final wasAsked = reviewers.any((r) => r.person.isMe);
+      await provider.setApproved(id, isApproved: true);
+      final approved = await provider.pullRequest(id);
+      expect(approved.isApprovedByMe, isTrue);
+      expect(approved.approvals, approvals + 1);
+      final reviewing = await provider.pullRequests(PullRequestTab.reviewing);
+      expect(reviewing.any((p) => p.id == id), wasAsked);
+
+      await provider.setApproved(id, isApproved: false);
+      final after = await provider.pullRequest(id);
+      expect(after.approvals, approvals);
+      expect(after.reviewers, hasLength(reviewers.length));
+    }
+  });
+
+  test('a declined pull request is closed', () async {
+    final provider = create();
+    final PullRequest(:id) = await other(provider);
+    await provider.decline(id);
+    expect((await provider.pullRequest(id)).state, PullRequestState.declined);
+    final open = await provider.pullRequests(PullRequestTab.all);
+    expect(open.map((p) => p.id), isNot(contains(id)));
+    await expectLater(
+      provider.setApproved(id, isApproved: true),
+      throwsGitFailure(GitFailure.refused),
+    );
+  });
+
+  test('merges what is ready, and tells why it does not merge', () async {
+    final provider = create();
+    var merged = 0, refused = 0;
+    for (final listed in await provider.pullRequests(PullRequestTab.all)) {
+      expect(listed.mergeStrategies, isNotEmpty);
+      final conflicts = await provider.hasConflicts(listed.id);
+      Object? error;
+      try {
+        await provider.merge(listed.id, (
+          strategy: listed.mergeStrategies.first,
+          message: 'Merge it',
+          deletesSourceBranch: false,
+        ));
+      } on GitException catch (refusal) {
+        error = refusal;
+        expect(refusal.failure, GitFailure.refused);
+        expect(refusal.reason, isNotEmpty);
+      }
+      if (conflicts) expect(error, isNotNull);
+      error == null ? merged++ : refused++;
+      expect(
+        (await provider.pullRequest(listed.id)).state,
+        error == null ? PullRequestState.merged : PullRequestState.open,
+      );
+    }
+    expect((merged > 0, refused > 0), (true, true));
+  });
+
+  test('changes the title and description, and nothing else', () async {
+    final provider = create();
+    final before = await other(provider);
+    await provider.editPullRequest(
+      before.id,
+      title: 'Another title',
+      description: '',
+    );
+    final after = await provider.pullRequest(before.id);
+    expect((after.title, after.description), ('Another title', ''));
+    expect(after.reviewers.length, before.reviewers.length);
+    expect(after.destinationBranch, before.destinationBranch);
+  });
+
   test('reports a pull request that does not exist', () {
     const id = (repository: 'acme-pay/nothing', number: 1);
     expect(create().pullRequest(id), throwsGitFailure(GitFailure.notFound));

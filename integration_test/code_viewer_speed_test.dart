@@ -38,6 +38,9 @@ void main() {
     await tester.pumpAndSettle();
     final lines = tester.widget<CodeView>(code).lines;
     expect(lines.length, greaterThan(5000));
+    // The phone can have another one from before.
+    tester.widget<CodeView>(code).controller!.resetZoom();
+    await tester.pumpAndSettle();
 
     final source = lines.map((line) => line!.text).join('\n');
     final watch = Stopwatch()..start();
@@ -103,7 +106,7 @@ void main() {
     });
 
     final view = tester.state<CodeViewState>(code);
-    view.resetZoom();
+    view.widget.controller!.resetZoom();
     await tester.pumpAndSettle();
     await measure('select and auto-scroll', () async {
       final press = await tester.startGesture(area.center);
@@ -148,7 +151,7 @@ void main() {
       await drag.up();
       await tester.pumpAndSettle();
     });
-    // Leaves the phone's settings as they were.
+    // Leaves the phone's settings as they were, except for the zoom.
     if (wasOff) await tap(find.byTooltip('Hide unchanged lines'));
   });
 }

@@ -7,6 +7,7 @@ import 'package:pr_eagle/features/code_viewer/code_document.dart';
 import 'package:pr_eagle/features/code_viewer/code_toolbar.dart';
 import 'package:pr_eagle/features/code_viewer/code_view.dart';
 import 'package:pr_eagle/features/code_viewer/file_viewer_screen.dart';
+import 'package:pr_eagle/features/code_viewer/gap_row.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
 
@@ -255,7 +256,7 @@ void main() {
     await tester.tap(find.byTooltip('Show all unchanged lines'));
     await tester.pumpAndSettle();
     expect(code(tester).lines, hasLength(37));
-    expect(code(tester).insets, isEmpty);
+    expect(find.byType(GapRow, skipOffstage: false), findsNothing);
 
     // The deleted file in between has no such lines.
     await tester.tap(find.byTooltip('Next file'));
@@ -267,7 +268,7 @@ void main() {
     expect(code(tester).lines.first!.number, 1);
     await turnTo(tester, landscape);
     expect(code(tester).oldLines!.first!.number, 1);
-    expect(code(tester).insets, isEmpty);
+    expect(find.byType(GapRow, skipOffstage: false), findsNothing);
     // The full file always has them all.
     await tapText(tester, 'Full file');
     expect(find.byTooltip('Hide unchanged lines'), findsNothing);
@@ -306,7 +307,7 @@ void main() {
     expect(find.byType(CodeView), findsNothing);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    expect(code(tester).insets, isEmpty);
+    expect(find.byType(GapRow, skipOffstage: false), findsNothing);
     expect(code(tester).lines.first!.number, 1);
 
     // Without the file, the diff still shows, with a way to try again.
@@ -360,6 +361,36 @@ void main() {
   testWidgets('a rename has no unchanged lines to show', (tester) async {
     await openFile(tester, 'trash.svg', pullRequest: 'Rename every icon');
     expect(find.byTooltip('Show all unchanged lines'), findsNothing);
+  });
+
+  testWidgets('the zoom stays the same in every file', (tester) async {
+    await openFile(tester, 'webhooks.ts');
+    double zoom() => tester.state<CodeViewState>(find.byType(CodeView)).zoom;
+    Future<void> openAgain() async {
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(fileRow('webhooks.ts'));
+      await tester.pumpAndSettle();
+    }
+
+    final a = await tester.startGesture(const Offset(200, 300));
+    final b = await tester.startGesture(const Offset(200, 400), pointer: 9);
+    await b.moveBy(const Offset(0, 50));
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    final chosen = zoom();
+    expect(chosen, closeTo(1.5, 0.1));
+    await tester.tap(find.byTooltip('Next file'));
+    await tester.pumpAndSettle();
+    expect(zoom(), chosen);
+    await openAgain();
+    expect(zoom(), chosen);
+
+    await tester.tap(find.byTooltip('Reset zoom'));
+    await tester.pumpAndSettle();
+    await openAgain();
+    expect(zoom(), 1);
   });
 
   testWidgets('the separator stays where it was put, in every file', (
