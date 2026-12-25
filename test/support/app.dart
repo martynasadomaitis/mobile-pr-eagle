@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/app.dart';
+import 'package:pr_eagle/core/highlight/highlighter.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/providers.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -34,6 +36,25 @@ base class FakeStorage extends InMemorySharedPreferencesAsync {
   ) async {
     if (isFull) throw Exception('No space left');
     return super.setString(key, value, options);
+  }
+
+  @override
+  Future<bool> setBool(
+    String key,
+    bool value,
+    SharedPreferencesOptions options,
+  ) {
+    if (isFull) throw Exception('No space left');
+    return super.setBool(key, value, options);
+  }
+
+  @override
+  Future<Map<String, Object>> getPreferences(
+    GetPreferencesParameters parameters,
+    SharedPreferencesOptions options,
+  ) {
+    if (isBroken) throw Exception('Cannot read');
+    return super.getPreferences(parameters, options);
   }
 }
 
@@ -83,7 +104,13 @@ Future<DemoGitProvider> openApp(
   await tester.pumpWidget(
     ProviderScope(
       retry: neverRetry,
-      overrides: [gitProviderProvider.overrideWithValue(provider)],
+      overrides: [
+        gitProviderProvider.overrideWithValue(provider),
+        // Work in the background never ends in a test.
+        highlightProvider.overrideWithValue(
+          (code, language) async => highlight(code, language),
+        ),
+      ],
       child: const PrEagleApp(),
     ),
   );
@@ -95,6 +122,14 @@ Future<void> tapText(WidgetTester tester, String text) async {
   await tester.tap(find.textContaining(text).first);
   await tester.pumpAndSettle();
 }
+
+/// A file in the file tree, rather than the same text in the search.
+Finder fileRow(String file) => find
+    .descendant(
+      of: find.byType(ListView).last,
+      matching: find.textContaining(file),
+    )
+    .last;
 
 /// Pulls the visible list down to refresh it.
 Future<void> pullDown(WidgetTester tester, Finder list) async {

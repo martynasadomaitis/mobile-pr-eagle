@@ -25,6 +25,8 @@ void main() {
     expect(languageForPath('src/webhooks/deliver.ts'), 'typescript');
     expect(languageForPath('docker/Dockerfile'), 'dockerfile');
     expect(languageForPath('src/User.PHP'), 'php');
+    expect(languageForPath('api/schema.graphql'), 'graphql');
+    expect(languageForPath('icons/bin.svg'), 'xml');
     expect(languageForPath('LICENSE'), isNull);
     expect(languageForPath('data.unknown'), isNull);
   });

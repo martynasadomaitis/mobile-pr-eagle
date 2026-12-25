@@ -30,9 +30,17 @@ class CodePosition implements Comparable<CodePosition> {
 ///
 /// Lines that have scrolled away stay selected and copy correctly.
 class CodeSelectionController extends ChangeNotifier {
-  CodeSelectionController(this._lines);
+  CodeSelectionController(this._columns);
 
-  List<CodeLine> _lines;
+  /// One list of lines, or the old and the new lines side by side. A line is
+  /// null where the other side has a line without a counterpart.
+  List<List<CodeLine?>> _columns;
+
+  /// The side that the selection is on.
+  int get column => _column;
+  int _column = 0;
+
+  String _textOf(int line) => _columns[_column][line]?.text ?? '';
 
   /// The two ends of the selection. Either one can come first, so a handle can
   /// be dragged past the other.
@@ -47,21 +55,30 @@ class CodeSelectionController extends ChangeNotifier {
   CodePosition get start => _a!.compareTo(_b!) <= 0 ? _a! : _b!;
   CodePosition get end => _a!.compareTo(_b!) <= 0 ? _b! : _a!;
 
-  set lines(List<CodeLine> value) {
-    if (identical(value, _lines)) return;
-    // Colours arrive after the text, and must not clear a selection.
-    final sameText =
-        value.length == _lines.length &&
-        Iterable<int>.generate(
-          value.length,
-        ).every((i) => value[i].text == _lines[i].text);
-    _lines = value;
-    // The caller rebuilds, so listeners are not notified here.
+  /// Replaces the lines and returns whether their text is the same. Colours
+  /// arrive after the text, and must not clear a selection. The caller
+  /// rebuilds, so listeners are not notified.
+  bool replaceLines(List<List<CodeLine?>> columns) {
+    final sameText = _haveSameText(_columns, columns);
+    _columns = columns;
     if (!sameText) _a = _b = null;
+    return sameText;
   }
 
-  void select(CodePosition a, CodePosition b) {
-    if (a == _a && b == _b) return;
+  static bool _haveSameText(List<List<CodeLine?>> a, List<List<CodeLine?>> b) {
+    if (a.length != b.length) return false;
+    for (var column = 0; column < a.length; column++) {
+      if (a[column].length != b[column].length) return false;
+      for (var row = 0; row < a[column].length; row++) {
+        if (a[column][row]?.text != b[column][row]?.text) return false;
+      }
+    }
+    return true;
+  }
+
+  void select(CodePosition a, CodePosition b, {int? column}) {
+    if (a == _a && b == _b && (column ?? _column) == _column) return;
+    _column = column ?? _column;
     _a = a;
     _b = b;
     notifyListeners();
@@ -79,8 +96,12 @@ class CodeSelectionController extends ChangeNotifier {
   );
 
   /// The word, run of spaces or run of symbols at [position].
-  (CodePosition, CodePosition) wordAt(CodePosition position) {
-    final text = _lines[position.line].text;
+  (CodePosition, CodePosition) wordAt(CodePosition position, {int? column}) {
+    final line = _columns[column ?? _column][position.line]?.text ?? '';
+    // The rest of a Windows line break cannot be seen, so it is no word.
+    final text = line.endsWith('\r')
+        ? line.substring(0, line.length - 1)
+        : line;
     for (final match in _word.allMatches(text)) {
       if (position.offset < match.end || match.end == text.length) {
         return (
@@ -100,19 +121,18 @@ class CodeSelectionController extends ChangeNotifier {
     if (line < start.line || line > end.line) return null;
     return (
       start: line == start.line ? start.offset : 0,
-      end: line == end.line ? end.offset : _lines[line].text.length,
+      end: line == end.line ? end.offset : _textOf(line).length,
       continues: line < end.line,
     );
   }
 
   String get text {
     if (isEmpty) return '';
-    final buffer = StringBuffer();
-    for (var i = start.line; i <= end.line; i++) {
-      final range = rangeIn(i)!;
-      buffer.write(_lines[i].text.substring(range.start, range.end));
-      if (range.continues) buffer.write('\n');
-    }
-    return buffer.toString();
+    return [
+      for (var i = start.line; i <= end.line; i++)
+        if (_columns[_column][i]?.text case final text?)
+          if (rangeIn(i) case (:final start, :final end, continues: _))
+            text.substring(start, end),
+    ].join('\n');
   }
 }

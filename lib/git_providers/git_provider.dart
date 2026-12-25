@@ -28,7 +28,15 @@ abstract interface class GitProvider {
 
   Future<bool> hasConflicts(PullRequestId id);
 
-  Future<List<ChangedFile>> changedFiles(PullRequestId id);
+  /// The files that the pull request changed up to this commit.
+  Future<List<ChangedFile>> changedFiles(Revision revision);
+
+  /// What the pull request changed in a file up to this commit, in Git's
+  /// unified diff format.
+  Future<String> fileDiff(Revision revision, ChangedFile file);
+
+  /// The whole file at this commit. Fails for a deleted file.
+  Future<String> fileContent(Revision revision, ChangedFile file);
 }
 
 enum GitFailure {

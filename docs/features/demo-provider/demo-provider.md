@@ -16,6 +16,8 @@ Built for reading pull requests. Actions such as comments and approvals are plan
   - failed build, merge conflict, changes requested
   - added, deleted, renamed and binary files, and a pull request with 308 files
   - very long titles, names and paths, and non-Latin text
-  - planned with the code viewer and comments: long files, long lines, long threads and outdated comments
-- The bug button above the list opens the demo options: slow responses, no pull requests, or making the next request fail as offline, signed out, no permission, not found, conflict or rate limited. It also opens the code viewer prototype.
+  - a file of 5,000 lines, one that is too large to show, long lines, Windows line breaks, and a file without a line break at its end
+  - planned with comments: long threads and outdated comments
+- `billing-api #482` has files written by hand. The others are generated from their number of added and removed lines (`demo_files.dart`). Each file is stored once, as lines with a space, plus or minus, so its diff, content and counts always agree.
+- The bug button above the list opens the demo options: slow responses, no pull requests, or making the next request fail as offline, signed out, no permission, not found, conflict or rate limited.
 - Automated screen tests use the same data with no delay. The tests in `test/git_providers/git_provider_tests.dart` will also run against the Bitbucket client, so the two behave alike.

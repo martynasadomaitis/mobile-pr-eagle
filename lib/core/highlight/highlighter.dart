@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:re_highlight/languages/all.dart';
 import 'package:re_highlight/re_highlight.dart';
+
+import 'languages.dart';
 
 /// A highlighted part of one line, with the highlight.js scope that applies.
 typedef HighlightToken = ({int start, int end, String scope});
@@ -11,7 +12,10 @@ typedef HighlightToken = ({int start, int end, String scope});
 Future<List<List<HighlightToken>>> highlightInBackground(
   String code,
   String language,
-) => compute(_highlight, (code, language), debugLabel: 'highlight');
+) => compute((input) => highlight(input.$1, input.$2), (
+  code,
+  language,
+), debugLabel: 'highlight');
 
 /// The highlight.js language for a file, or null to show plain text.
 String? languageForPath(String path) {
@@ -19,21 +23,28 @@ String? languageForPath(String path) {
   if (name == 'dockerfile') return 'dockerfile';
   if (name == 'makefile') return 'makefile';
   final extension = name.contains('.') ? name.split('.').last : '';
-  final language = _languages[extension];
-  return builtinAllLanguages.containsKey(language) ? language : null;
+  return _languages[extension];
 }
 
 const _languages = {
   'bash': 'bash',
   'c': 'c',
   'cc': 'cpp',
+  'cjs': 'javascript',
   'cpp': 'cpp',
   'cs': 'csharp',
   'css': 'css',
+  'cts': 'typescript',
+  'cxx': 'cpp',
   'dart': 'dart',
   'go': 'go',
+  'gql': 'graphql',
   'gradle': 'gradle',
+  'graphql': 'graphql',
   'h': 'cpp',
+  'hh': 'cpp',
+  'hpp': 'cpp',
+  'htm': 'xml',
   'html': 'xml',
   'ini': 'ini',
   'java': 'java',
@@ -45,6 +56,8 @@ const _languages = {
   'less': 'less',
   'lua': 'lua',
   'md': 'markdown',
+  'mjs': 'javascript',
+  'mts': 'typescript',
   'php': 'php',
   'pl': 'perl',
   'py': 'python',
@@ -54,6 +67,7 @@ const _languages = {
   'scss': 'scss',
   'sh': 'bash',
   'sql': 'sql',
+  'svg': 'xml',
   'swift': 'swift',
   'toml': 'ini',
   'ts': 'typescript',
@@ -65,9 +79,10 @@ const _languages = {
   'yml': 'yaml',
 };
 
-List<List<HighlightToken>> _highlight((String, String) input) {
-  final (code, language) = input;
-  final highlighter = Highlight()..registerLanguages(builtinAllLanguages);
+/// The same as [highlightInBackground], but without a background.
+@visibleForTesting
+List<List<HighlightToken>> highlight(String code, String language) {
+  final highlighter = Highlight()..registerLanguages(highlightLanguages);
   final renderer = _LineRenderer();
   highlighter.highlight(code: code, language: language).render(renderer);
   // re_highlight can drop a line break, or stop early at an error inside a

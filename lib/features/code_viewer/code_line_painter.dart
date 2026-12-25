@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
+import 'code_rows.dart';
 import 'code_selection.dart';
 
 /// Sizes at 100% zoom. Zoom scales the canvas, so text is laid out only once.
@@ -21,6 +24,16 @@ class CodeMetrics {
 
   static const barWidth = 4.0;
 
+  /// Between the old and the new lines when they are side by side.
+  static const columnGap = 2.0;
+
+  /// The width of each column when they share [width]. The first of two gets
+  /// the share [split] of it.
+  static List<double> columnWidths(double width, int count, double split) =>
+      count == 1
+      ? [width]
+      : [(width - columnGap) * split, (width - columnGap) * (1 - split)];
+
   final double fontSize;
   late final double charWidth;
   late final double lineHeight;
@@ -36,32 +49,30 @@ class CodeMetrics {
     fontFeatures: AppFonts.codeFeatures,
   );
 
-  /// Wide enough for the longest line. Characters outside Latin scripts can be
-  /// up to two columns wide.
-  double contentWidth(List<CodeLine> lines) {
-    var longest = 0;
-    for (final line in lines) {
-      var columns = line.display.length;
-      for (final unit in line.display.codeUnits) {
-        if (unit > 0x1100) columns++;
-      }
-      if (columns > longest) longest = columns;
-    }
+  /// Wide enough for the longest line.
+  double contentWidth(List<CodeLine?> lines) {
+    final longest = lines.fold(0, (n, l) => math.max(n, l?.columns ?? 0));
     return gutterWidth + charWidth * (longest + 3);
   }
+
+  /// How many characters fit beside the line numbers in a column of [width].
+  int partWidth(double width) =>
+      math.max(2, ((width - gutterWidth) / charWidth - 0.5).floor());
 }
 
 /// Laid-out text of the lines on screen and just around it.
 class CodeLayoutCache {
   CodeLayoutCache(this.metrics);
 
-  static const _limit = 400;
+  static const _limit = 1000;
 
   final CodeMetrics metrics;
-  final _texts = <CodeLine, TextPainter>{};
+  final _texts = <(CodeLine, int, int), TextPainter>{};
   final _gutters = <String, TextPainter>{};
 
-  TextPainter text(CodeLine line) => _get(_texts, line, () => _textSpan(line));
+  /// The text between two offsets in [CodeLine.display].
+  TextPainter text(CodeLine line, int from, int to) =>
+      _get(_texts, (line, from, to), () => _textSpan(line, from, to));
 
   TextPainter gutter(String label, Color color) => _get(
     _gutters,
@@ -90,17 +101,18 @@ class CodeLayoutCache {
     return painter;
   }
 
-  TextSpan _textSpan(CodeLine line) {
+  TextSpan _textSpan(CodeLine line, int from, int to) {
     final style = metrics.style;
-    if (line.kind == CodeLineKind.removed) {
+    if (line.kind == LineKind.removed) {
       return TextSpan(
-        text: line.display,
+        text: line.display.substring(from, to),
         style: style.copyWith(color: CodeColors.removedText),
       );
     }
     final children = <TextSpan>[];
-    var at = 0;
+    var at = from;
     void add(int end, [Color? color]) {
+      end = math.min(end, to);
       if (end <= at) return;
       children.add(
         TextSpan(
@@ -112,10 +124,11 @@ class CodeLayoutCache {
     }
 
     for (final span in line.spans) {
+      if (at >= to) break;
       add(line.toDisplay(span.start));
       add(line.toDisplay(span.end), span.color);
     }
-    add(line.display.length);
+    add(to);
     return TextSpan(style: style, children: children);
   }
 
@@ -128,87 +141,178 @@ class CodeLayoutCache {
   }
 }
 
-/// Draws one line: change bar, line number, + or − sign and code.
-class CodeLinePainter extends CustomPainter {
-  CodeLinePainter({
+/// A part of a line, laid out.
+typedef CodePart = ({int from, int to, TextPainter text});
+
+/// The part of [line] that is [index] lines of text below its top.
+CodePart partOf(
+  CodeLine line,
+  int index,
+  CodeRows rows,
+  CodeLayoutCache cache,
+) {
+  final starts = rows.partsOf(line);
+  final from = starts[index];
+  final to = index + 1 < starts.length
+      ? starts[index + 1]
+      : line.display.length;
+  return (from: from, to: to, text: cache.text(line, from, to));
+}
+
+/// Draws one row: change bar, line number, + or − sign and code. Side by side,
+/// it does so for the old and the new line.
+class CodeRowPainter extends CustomPainter {
+  CodeRowPainter({
     required this.index,
-    required this.line,
+    required this.rows,
     required this.zoom,
     required this.cache,
     required this.selection,
-  }) : super(repaint: selection);
+    required this.tintChanges,
+    this.split = 0.5,
+    this.sideScrolls = const [],
+    this.flash,
+  }) : super(repaint: Listenable.merge([selection, ...sideScrolls, ?flash]));
 
   final int index;
-  final CodeLine line;
+  final CodeRows rows;
   final double zoom;
   final CodeLayoutCache cache;
   final CodeSelectionController selection;
 
+  /// Whether changed lines have a coloured background and a sign.
+  final bool tintChanges;
+
+  /// The share of the width that the old line gets in side by side.
+  final double split;
+
+  /// How far each side is scrolled sideways in side by side.
+  final List<ScrollController> sideScrolls;
+
+  /// How strongly the row is highlighted now, from 0 to 1.
+  final Animation<double>? flash;
+
+  /// [color], or closer to yellow while the row is highlighted.
+  Color _lit(Color color) =>
+      Color.lerp(color, AppColors.beak, 0.6 * (flash?.value ?? 0))!;
+
+  CodeMetrics get _metrics => cache.metrics;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final metrics = cache.metrics;
-    final height = metrics.lineHeight;
-    final width = size.width / zoom;
-    final changed = line.kind != CodeLineKind.context;
-    final added = line.kind == CodeLineKind.added;
-    final paint = Paint();
-
+    final columns = rows.columns;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.scale(zoom);
-
-    paint.color = switch (line.kind) {
-      CodeLineKind.context => AppColors.surface,
-      CodeLineKind.added => AppColors.addedGround,
-      CodeLineKind.removed => AppColors.removedGround,
-    };
+    const gap = CodeMetrics.columnGap;
+    final width = size.width / zoom;
+    final widths = CodeMetrics.columnWidths(width, columns.length, split);
     // A little extra height hides hairlines between lines at odd zoom levels.
-    canvas.drawRect(Rect.fromLTWH(0, 0, width, height + 1), paint);
+    final height = rows.height(index) * _metrics.lineHeight + 1;
+    if (columns.length > 1) {
+      canvas.drawRect(
+        Rect.fromLTWH(widths.first, 0, gap, height),
+        Paint()..color = AppColors.divider,
+      );
+    }
+    for (final (column, columnWidth) in widths.indexed) {
+      canvas.save();
+      canvas.translate(column * (widths.first + gap), 0);
+      canvas.clipRect(Rect.fromLTWH(0, 0, columnWidth, height));
+      final x = sideScrolls.isEmpty ? 0 : sideScrolls[column].offset / zoom;
+      canvas.translate(-x.toDouble(), 0);
+      _paintLine(canvas, Size(columnWidth + x, height), column);
+      canvas.restore();
+    }
+    canvas.restore();
+  }
 
-    final text = cache.text(line);
-    final range = selection.rangeIn(index);
-    if (range != null) {
-      paint.color = CodeColors.selection;
-      for (final (left, right) in _selected(text, range)) {
-        canvas.drawRect(
-          Rect.fromLTRB(
-            metrics.gutterWidth + left,
-            0,
-            metrics.gutterWidth + right,
-            height,
+  void _paintLine(Canvas canvas, Size size, int column) {
+    final line = rows.columns[column][index];
+    final paint = Paint();
+    if (line == null) {
+      canvas.drawRect(
+        Offset.zero & size,
+        paint..color = _lit(AppColors.ground),
+      );
+      return;
+    }
+    final metrics = _metrics;
+    final height = metrics.lineHeight;
+    final tint = tintChanges ? line.kind : LineKind.context;
+
+    paint.color = _lit(switch (tint) {
+      LineKind.context => AppColors.surface,
+      LineKind.added => AppColors.addedGround,
+      LineKind.removed => AppColors.removedGround,
+    });
+    canvas.drawRect(Offset.zero & size, paint);
+
+    final range = selection.column == column ? selection.rangeIn(index) : null;
+    final parts = rows.partsOf(line).length;
+    for (var i = 0; i < parts; i++) {
+      final part = partOf(line, i, rows, cache);
+      final top = i * height;
+      if (range != null) {
+        paint.color = CodeColors.selection;
+        for (final (left, right) in _selected(
+          part,
+          line.toDisplay(range.start),
+          line.toDisplay(range.end),
+          continues: range.continues && i == parts - 1,
+        )) {
+          canvas.drawRect(
+            Rect.fromLTRB(
+              metrics.gutterWidth + left,
+              top,
+              metrics.gutterWidth + right,
+              top + height,
+            ),
+            paint,
+          );
+        }
+      }
+      part.text.paint(
+        canvas,
+        Offset(metrics.gutterWidth, top + (height - part.text.height) / 2),
+      );
+    }
+
+    paint.color = _lit(switch (tint) {
+      LineKind.context => CodeColors.gutter,
+      LineKind.added => CodeColors.addedGutter,
+      LineKind.removed => CodeColors.removedGutter,
+    });
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, metrics.numberWidth, size.height),
+      paint,
+    );
+    if (line.kind != LineKind.context) {
+      final added = line.kind == LineKind.added;
+      paint.color = added ? CodeColors.addedMark : CodeColors.removedMark;
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, CodeMetrics.barWidth, size.height),
+        paint,
+      );
+      if (tintChanges) {
+        final sign = cache.gutter(
+          added ? '+' : '−',
+          added ? AppColors.added : AppColors.removed,
+        );
+        sign.paint(
+          canvas,
+          Offset(
+            metrics.numberWidth + metrics.charWidth * 0.2,
+            (height - sign.height) / 2,
           ),
-          paint,
         );
       }
     }
-    text.paint(canvas, Offset(metrics.gutterWidth, (height - text.height) / 2));
-
-    paint.color = switch (line.kind) {
-      CodeLineKind.context => CodeColors.gutter,
-      CodeLineKind.added => CodeColors.addedGutter,
-      CodeLineKind.removed => CodeColors.removedGutter,
-    };
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, metrics.numberWidth, height + 1),
-      paint,
-    );
-    if (changed) {
-      paint.color = added ? CodeColors.addedMark : CodeColors.removedMark;
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, CodeMetrics.barWidth, height + 1),
-        paint,
-      );
-      final sign = cache.gutter(
-        added ? '+' : '−',
-        added ? AppColors.added : AppColors.removed,
-      );
-      sign.paint(
-        canvas,
-        Offset(
-          metrics.numberWidth + metrics.charWidth * 0.2,
-          (height - sign.height) / 2,
-        ),
-      );
+    paint.color = CodeColors.removedMark;
+    final removed = Rect.fromLTWH(0, 0, metrics.numberWidth, 2.5);
+    if (line.removedAbove) canvas.drawRect(removed, paint);
+    if (line.removedBelow) {
+      canvas.drawRect(removed.translate(0, size.height - 3.5), paint);
     }
     if (line.number case final number?) {
       final label = cache.gutter('$number', CodeColors.number);
@@ -220,28 +324,32 @@ class CodeLinePainter extends CustomPainter {
         ),
       );
     }
-    canvas.restore();
   }
 
-  /// The left and right edges of the selected parts. There can be several,
-  /// because Hebrew and Arabic text runs from right to left within the line.
+  /// The left and right edges of what is selected between two offsets. There
+  /// can be several, because Hebrew and Arabic text runs from right to left
+  /// within the line.
   List<(double, double)> _selected(
-    TextPainter text,
-    ({int start, int end, bool continues}) range,
-  ) {
+    CodePart part,
+    int start,
+    int end, {
+    required bool continues,
+  }) {
+    final (:from, :to, :text) = part;
+    if (start > to || end < from) return const [];
     final boxes = text.getBoxesForSelection(
       TextSelection(
-        baseOffset: line.toDisplay(range.start),
-        extentOffset: line.toDisplay(range.end),
+        baseOffset: math.max(start, from) - from,
+        extentOffset: math.min(end, to) - from,
       ),
     );
-    final parts = <(double, double)>[];
+    final edges = <(double, double)>[];
     void add(double left, double right) {
       // Joining parts that touch avoids visible seams between them.
-      if (parts.isNotEmpty && (parts.last.$2 - left).abs() < 0.5) {
-        parts.last = (parts.last.$1, right);
+      if (edges.isNotEmpty && (edges.last.$2 - left).abs() < 0.5) {
+        edges.last = (edges.last.$1, right);
       } else {
-        parts.add((left, right));
+        edges.add((left, right));
       }
     }
 
@@ -249,16 +357,18 @@ class CodeLinePainter extends CustomPainter {
       add(box.left, box.right);
     }
     // Half a character past the end shows that the line break is selected.
-    if (range.continues) add(text.width, text.width + _breakWidth);
-    return parts;
+    if (continues) add(text.width, text.width + _metrics.charWidth / 2);
+    return edges;
   }
 
-  double get _breakWidth => cache.metrics.charWidth / 2;
-
   @override
-  bool shouldRepaint(CodeLinePainter old) =>
+  bool shouldRepaint(CodeRowPainter old) =>
       old.zoom != zoom ||
-      old.line != line ||
+      old.rows != rows ||
       old.index != index ||
-      old.cache != cache;
+      old.cache != cache ||
+      old.split != split ||
+      old.sideScrolls != sideScrolls ||
+      old.flash != flash ||
+      old.tintChanges != tintChanges;
 }

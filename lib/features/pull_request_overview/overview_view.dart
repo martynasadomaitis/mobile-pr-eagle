@@ -11,36 +11,37 @@ import '../../git_providers/providers.dart';
 import 'markdown_text.dart';
 import 'pull_request_title.dart';
 
-/// Description, reviewers, builds and conflicts.
+/// Title, description, reviewers, builds and conflicts.
 class OverviewView extends ConsumerWidget {
-  const OverviewView(this.pullRequest, {super.key, required this.showTitle});
+  const OverviewView(this.pullRequest, {super.key, required this.topInset});
 
   final PullRequest pullRequest;
 
-  /// Whether the header has no room for the full title and branches.
-  final bool showTitle;
+  /// Empty space above the content, for a toolbar that covers it.
+  final double topInset;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final description = pullRequest.description.trim();
     return RefreshIndicator(
+      edgeOffset: topInset,
       onRefresh: () => refreshOrTell(context, () {
-        return Future.wait([
-          // Also loads the builds and conflicts again.
-          ref.refresh(pullRequestProvider(pullRequest.id).future),
-          ref.refresh(changedFilesProvider(pullRequest.id).future),
-        ]);
+        // Also loads the files, builds and conflicts again.
+        ref.invalidate(pullRequestProvider(pullRequest.id));
+        return ref.read(changedFilesProvider(pullRequest.id).future);
       }),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(
+          top: topInset,
+          bottom: MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           _Section(
             spacing: 10,
             children: [
-              if (showTitle) ...[
-                PullRequestTitle(pullRequest.title),
-                Branches(pullRequest, color: AppColors.mutedInk),
-              ],
+              PullRequestTitle(pullRequest.title),
+              Branches(pullRequest),
               _Opened(pullRequest),
               if (description.isEmpty)
                 const Text(

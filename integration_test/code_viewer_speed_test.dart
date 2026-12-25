@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:pr_eagle/app/app.dart';
+import 'package:pr_eagle/core/highlight/highlighter.dart';
 import 'package:pr_eagle/features/code_viewer/code_view.dart';
 
 /// Measures frame times on a 5,000-line file. Run it in profile mode:
@@ -17,14 +18,31 @@ void main() {
   testWidgets('scrolls, zooms and selects smoothly', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: PrEagleApp()));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Demo options'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Code viewer prototype'));
+    Future<void> tap(Finder target) async {
+      for (var i = 0; i < 100 && target.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.textContaining('Lock ledger rows'));
+    await tap(find.textContaining('Files'));
+    await tap(find.textContaining('lock.ts'));
+    await tap(find.text('Full file'));
     final code = find.byType(CodeView);
     for (var i = 0; i < 100 && code.evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     await tester.pumpAndSettle();
+    final lines = tester.widget<CodeView>(code).lines;
+    expect(lines.length, greaterThan(5000));
+
+    final source = lines.map((line) => line!.text).join('\n');
+    final watch = Stopwatch()..start();
+    await highlightInBackground(source, 'typescript');
+    debugPrint('SPEED colours: ${watch.elapsedMilliseconds} ms');
     final area = tester.getRect(code);
 
     Future<void> measure(String name, Future<void> Function() action) async {
@@ -99,5 +117,38 @@ void main() {
       view.selection.end.line - view.selection.start.line,
       greaterThan(100),
     );
+    view.selection.clear();
+
+    // Both versions of the whole file, where every move wraps all lines again.
+    // Scrolling up brings the toolbar back.
+    await tester.drag(code, const Offset(0, 100));
+    await tester.pumpAndSettle();
+    await tap(find.text('Diff'));
+    final showAll = find.byTooltip('Show all unchanged lines');
+    final wasOff = showAll.evaluate().isNotEmpty;
+    if (wasOff) await tap(showAll);
+    await tap(find.byTooltip('Turn to landscape'));
+    for (var i = 0; i < 50 && find.text('Unified').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(tester.widget<CodeView>(code).oldLines!.length, greaterThan(5000));
+    final wide = tester.getRect(code);
+    final split = tester.widget<CodeView>(code).split;
+    final start = Offset(wide.left + (wide.width - 14) * split, wide.center.dy);
+    await measure('separator', () async {
+      final drag = await tester.startGesture(start);
+      for (final x in [
+        for (var i = 1; i <= 60; i++) -i,
+        for (var i = 60; i >= 0; i--) -i,
+      ]) {
+        await drag.moveTo(start + Offset(x * 3, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+    });
+    // Leaves the phone's settings as they were.
+    if (wasOff) await tap(find.byTooltip('Hide unchanged lines'));
   });
 }

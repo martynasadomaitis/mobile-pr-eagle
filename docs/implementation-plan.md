@@ -4,7 +4,7 @@ PR Eagle is a Flutter app for reviewing pull requests on a phone. Bitbucket Clou
 
 Design: [PR Eagle mobile app draft](https://claude.ai/artifact/6oKunsyps1JjuFLjKzrzka)
 
-Status: steps 1 and 3 are built. In step 2, the code viewer prototype was tried on a real phone. Its measured speed there and the Bitbucket API check are still open.
+Status: steps 1, 3 and 4 are built. In step 2, a prototype of the code viewer was tried on a real phone. The measured speed there and the Bitbucket API check are still open.
 
 ## Decisions
 
@@ -63,7 +63,7 @@ lib/
 | Settings and reviewed status | `shared_preferences` |
 | Markdown | `flutter_markdown_plus` (`flutter_markdown` is discontinued) |
 | Opening links | `url_launcher` |
-| Syntax highlighting | `re_highlight`: 194 languages. `syntax_highlight` has 15 and does not build in this project |
+| Syntax highlighting | `re_highlight`, as a [patched copy](../third_party/re_highlight/README.md) with the languages we need. `syntax_highlight` has 15 and does not build in this project |
 
 ## Main risks
 
@@ -83,13 +83,6 @@ Each step ends with something you can run.
    - Bitbucket API check against a test repository: the reviewer filter, editing a title without losing other fields, line numbers for inline comments, and merge responses.
 3. **Read-only app on demo data.** Demo provider, list, overview and file tree, with reviewed checkboxes.
 4. **Code viewer.** Faster highlighting of long files, unified diff, side by side, full file, landscape and the reviewed toggle.
-   Also fix the smaller problems that code reviews left open:
-   - The change track does not redraw when a comment changes height by itself.
-   - A long press on the right half of a tab selects the word after it.
-   - In files with Windows line breaks, a long press past the end of a line selects only the invisible line break.
-   - The viewer fails if it gets a comment for a line that is not in the file.
-   - The keyboard stays open when changing from Files to Overview while searching.
-   - HTML in a description loses its line breaks, and HTML comments show when they are inside a line of text.
 5. **Writing on demo data.** Comments, approve, decline, merge, and title and description editing.
 6. **Bitbucket.** Sign-in, repository choice and the real client. The app is usable for daily work after this step.
 7. **Release preparation.** Error and offline states, accessibility, app icon and signed Android build.

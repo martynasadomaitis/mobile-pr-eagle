@@ -22,10 +22,9 @@ class PullRequestTitle extends StatelessWidget {
 
 /// The source and destination branch, on as many lines as they need.
 class Branches extends StatelessWidget {
-  const Branches(this.pullRequest, {super.key, required this.color});
+  const Branches(this.pullRequest, {super.key});
 
   final PullRequest pullRequest;
-  final Color color;
 
   @override
   Widget build(BuildContext context) => Text.rich(
@@ -47,6 +46,10 @@ class Branches extends StatelessWidget {
         TextSpan(text: pullRequest.destinationBranch),
       ],
     ),
-    style: TextStyle(fontFamily: AppFonts.code, fontSize: 12, color: color),
+    style: const TextStyle(
+      fontFamily: AppFonts.code,
+      fontSize: 12,
+      color: AppColors.mutedInk,
+    ),
   );
 }

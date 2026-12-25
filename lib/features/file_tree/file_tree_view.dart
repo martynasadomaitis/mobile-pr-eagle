@@ -1,21 +1,42 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../app/router.dart';
 import '../../app/theme.dart';
 import '../../app/widgets/change_counts.dart';
 import '../../app/widgets/load_error.dart';
+import '../../app/widgets/toolbar.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
 import '../reviewed_files/reviewed_files.dart';
+import '../reviewed_files/toggle_reviewed.dart';
 import 'file_tree.dart';
 
 /// The changed files of a pull request, with search and reviewed checkboxes.
 class FileTreeView extends ConsumerStatefulWidget {
-  const FileTreeView(this.id, {super.key});
+  const FileTreeView(
+    this.id, {
+    super.key,
+    required this.topInset,
+    required this.showsBars,
+  });
 
   final PullRequestId id;
+
+  /// Empty space above the content, for a toolbar that covers it.
+  final double topInset;
+
+  /// Whether the toolbar shows. The search slides away with it.
+  final ValueListenable<bool> showsBars;
+
+  /// The height of the search. Known without a layout, because the list has to
+  /// leave room for it. Grows with the two lines of text beside it.
+  static double searchHeight(BuildContext context) =>
+      16 + math.max(40, MediaQuery.textScalerOf(context).scale(13) * 2.6);
 
   @override
   ConsumerState<FileTreeView> createState() => _FileTreeViewState();
@@ -23,7 +44,14 @@ class FileTreeView extends ConsumerStatefulWidget {
 
 class _FileTreeViewState extends ConsumerState<FileTreeView> {
   final _collapsed = <String>{};
+  final _scroll = ScrollController();
   String _query = '';
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,14 +62,16 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
       return loaded.hasFailed
           ? LoadError(
               error: loaded.error!,
-              onRetry: () => ref.invalidate(provider),
+              onRetry: () => ref
+                ..invalidate(pullRequestProvider(widget.id))
+                ..invalidate(provider),
             )
           : const Center(child: CircularProgressIndicator());
     }
     final marks = reviewedFilesProvider(widget.id);
     final loadedMarks = ref.watch(marks);
     // Null until loaded. A tap before that could remove a mark not shown yet.
-    final reviewed = loadedMarks.value;
+    final reviewed = loadedMarks.current;
     final reviewedCount = reviewed == null
         ? 0
         : files.where(reviewed.contains).length;
@@ -57,59 +87,73 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
       28.0,
       MediaQuery.textScalerOf(context).scale(14) * 1.6,
     );
-    return Column(
+    final topInset = widget.topInset + FileTreeView.searchHeight(context);
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        _Summary(
-          files: files,
-          reviewed: loadedMarks.hasFailed && reviewed == null
-              ? 'Marks not loaded'
-              : '$reviewedCount of ${files.length} reviewed',
-          onQuery: (query) => setState(() => _query = query),
+        RefreshIndicator(
+          edgeOffset: topInset,
+          onRefresh: () => refreshOrTell(context, () {
+            if (loadedMarks.hasFailed) ref.invalidate(marks);
+            ref.invalidate(pullRequestProvider(widget.id));
+            return ref.read(provider.future);
+          }),
+          child: ListView.builder(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(
+              top: topInset + 4,
+              bottom: 16 + MediaQuery.paddingOf(context).bottom,
+            ),
+            itemExtent: rowHeight,
+            itemCount: math.max(1, rows.length),
+            itemBuilder: (_, i) {
+              if (rows.isEmpty) {
+                return Center(
+                  child: Text(
+                    query.isEmpty ? 'No changed files.' : 'No files match.',
+                  ),
+                );
+              }
+              return switch (rows[i]) {
+                final FolderRow row => _FolderTile(
+                  row,
+                  isOpen: !_collapsed.contains(row.path),
+                  onTap: () => setState(() {
+                    if (!_collapsed.remove(row.path)) {
+                      _collapsed.add(row.path);
+                    }
+                  }),
+                ),
+                final FileRow row => _FileTile(
+                  row.file,
+                  // Matches appear as a flat list.
+                  depth: query.isEmpty ? row.depth : 0,
+                  showFolder: query.isNotEmpty,
+                  isReviewed: reviewed?.contains(row.file) ?? false,
+                  onReviewed: reviewed == null
+                      ? null
+                      : () => toggleReviewed(context, ref, widget.id, row.file),
+                  onOpen: () => _open(row.file),
+                ),
+              };
+            },
+          ),
         ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => refreshOrTell(context, () {
-              if (loadedMarks.hasFailed) ref.invalidate(marks);
-              return ref.refresh(provider.future);
-            }),
-            child: ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.only(
-                top: 4,
-                bottom: 16 + MediaQuery.paddingOf(context).bottom,
+        Align(
+          alignment: Alignment.topCenter,
+          child: SlidingBar(
+            changes: widget.showsBars,
+            isVisible: () => widget.showsBars.value,
+            child: Padding(
+              padding: EdgeInsets.only(top: widget.topInset),
+              child: _Summary(
+                files: files,
+                reviewed: loadedMarks.hasFailed
+                    ? 'Marks not loaded'
+                    : '$reviewedCount of ${files.length} reviewed',
+                onQuery: _search,
               ),
-              itemExtent: rowHeight,
-              itemCount: math.max(1, rows.length),
-              itemBuilder: (_, i) {
-                if (rows.isEmpty) {
-                  return Center(
-                    child: Text(
-                      query.isEmpty ? 'No changed files.' : 'No files match.',
-                    ),
-                  );
-                }
-                return switch (rows[i]) {
-                  final FolderRow row => _FolderTile(
-                    row,
-                    isOpen: !_collapsed.contains(row.path),
-                    onTap: () => setState(() {
-                      if (!_collapsed.remove(row.path)) {
-                        _collapsed.add(row.path);
-                      }
-                    }),
-                  ),
-                  final FileRow row => _FileTile(
-                    row.file,
-                    // Matches appear as a flat list.
-                    depth: query.isEmpty ? row.depth : 0,
-                    showFolder: query.isNotEmpty,
-                    isReviewed: reviewed?.contains(row.file) ?? false,
-                    onReviewed: reviewed == null
-                        ? null
-                        : () => _toggleReviewed(row.file),
-                  ),
-                };
-              },
             ),
           ),
         ),
@@ -117,17 +161,16 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
     );
   }
 
-  Future<void> _toggleReviewed(ChangedFile file) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref.read(reviewedFilesProvider(widget.id).notifier).toggle(file);
-    } on Object {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('The mark could not be saved on this phone.'),
-        ),
-      );
-    }
+  void _search(String query) {
+    setState(() => _query = query);
+    // The best place to look for matches. It also brings the bars back.
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _open(ChangedFile file) {
+    // The keyboard would cover the code, and return after it.
+    FocusManager.instance.primaryFocus?.unfocus();
+    context.push(filePath(widget.id, file.path));
   }
 
   bool _matches(ChangedFile file, String query) =>
@@ -154,40 +197,40 @@ class _Summary extends StatelessWidget {
       borderRadius: BorderRadius.all(Radius.circular(10)),
       borderSide: BorderSide(color: AppColors.outline),
     );
-    return ColoredBox(
+    return Container(
+      height: FileTreeView.searchHeight(context),
       color: AppColors.ground,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        child: Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: TextField(
-                onChanged: onQuery,
-                textInputAction: TextInputAction.search,
-                style: const TextStyle(fontSize: 16),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: AppColors.surface,
-                  hintText: 'Find a file',
-                  prefixIcon: Icon(Icons.search, size: 18),
-                  prefixIconConstraints: BoxConstraints(minWidth: 36),
-                  contentPadding: EdgeInsets.symmetric(vertical: 8),
-                  border: border,
-                  enabledBorder: border,
-                ),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(
+        spacing: 12,
+        children: [
+          Expanded(
+            child: TextField(
+              onChanged: onQuery,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(fontSize: 16),
+              decoration: const InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: AppColors.surface,
+                hintText: 'Find a file',
+                prefixIcon: Icon(Icons.search, size: 18),
+                prefixIconConstraints: BoxConstraints(minWidth: 36),
+                contentPadding: EdgeInsets.symmetric(vertical: 8),
+                border: border,
+                enabledBorder: border,
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(reviewed, style: const TextStyle(fontSize: 13)),
-                ChangeCounts(totalLines(files)),
-              ],
-            ),
-          ],
-        ),
+          ),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(reviewed, style: const TextStyle(fontSize: 13)),
+              ChangeCounts(totalLines(files)),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -246,6 +289,7 @@ class _FileTile extends StatelessWidget {
     required this.showFolder,
     required this.isReviewed,
     required this.onReviewed,
+    required this.onOpen,
   });
 
   final ChangedFile file;
@@ -253,62 +297,75 @@ class _FileTile extends StatelessWidget {
   final bool showFolder;
   final bool isReviewed;
   final VoidCallback? onReviewed;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(left: _indent(depth) + 4, right: 4),
+    padding: const EdgeInsets.only(right: 4),
     child: Row(
       children: [
         Expanded(
           child: MergeSemantics(
-            child: Row(
-              spacing: 7,
-              children: [
-                _ChangeBadge(file.change),
-                Expanded(child: _name()),
-                // Shrinks when it would leave no room for the name.
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.sizeOf(context).width * 0.4,
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      spacing: 7,
-                      children: [
-                        if (file.commentCount > 0)
-                          CommentCount(file.commentCount),
-                        if (file.isBinary)
-                          const Text(
-                            'binary',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.mutedInk,
-                            ),
-                          )
-                        else
-                          ChangeCounts(file.lines),
-                      ],
-                    ),
-                  ),
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                onTap: onOpen,
+                child: Padding(
+                  padding: EdgeInsets.only(left: _indent(depth) + 4),
+                  child: _content(context),
                 ),
-              ],
+              ),
             ),
           ),
         ),
         SizedBox(
           width: 40,
-          child: Checkbox(
-            value: isReviewed,
-            onChanged: onReviewed == null ? null : (_) => onReviewed!(),
-            semanticLabel: 'Reviewed ${file.name}',
-            activeColor: AppColors.ink,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.compact,
+          // Its own target for a screen reader, apart from opening the file.
+          child: Semantics(
+            container: true,
+            child: Checkbox(
+              value: isReviewed,
+              onChanged: onReviewed == null ? null : (_) => onReviewed!(),
+              semanticLabel: 'Reviewed ${file.name}',
+              activeColor: AppColors.ink,
+              checkColor: AppColors.surface,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+            ),
           ),
         ),
       ],
     ),
+  );
+
+  Widget _content(BuildContext context) => Row(
+    spacing: 7,
+    children: [
+      _ChangeBadge(file.change),
+      Expanded(child: _name()),
+      // Shrinks when it would leave no room for the name.
+      ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            spacing: 7,
+            children: [
+              if (file.commentCount > 0) CommentCount(file.commentCount),
+              if (file.isBinary)
+                const Text(
+                  'binary',
+                  style: TextStyle(fontSize: 12, color: AppColors.mutedInk),
+                )
+              else
+                ChangeCounts(file.lines),
+            ],
+          ),
+        ),
+      ),
+    ],
   );
 
   Widget _name() {

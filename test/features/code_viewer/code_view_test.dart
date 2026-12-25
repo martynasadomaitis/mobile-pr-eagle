@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/theme.dart';
+import 'package:pr_eagle/app/widgets/toolbar.dart';
 import 'package:pr_eagle/features/code_viewer/change_track.dart';
 import 'package:pr_eagle/features/code_viewer/code_colors.dart';
 import 'package:pr_eagle/features/code_viewer/code_document.dart';
@@ -19,8 +20,8 @@ List<CodeLine> numbered(int count) => [
 Finder paintedLine(int index) => find.byWidgetPredicate(
   (widget) =>
       widget is CustomPaint &&
-      widget.painter is CodeLinePainter &&
-      (widget.painter! as CodeLinePainter).index == index,
+      widget.painter is CodeRowPainter &&
+      (widget.painter! as CodeRowPainter).index == index,
 );
 
 void main() {
@@ -521,9 +522,9 @@ void main() {
           'line $i;',
           number: i,
           kind: switch (i) {
-            100 || 101 || 300 => CodeLineKind.removed,
-            >= 102 && <= 104 || >= 499 => CodeLineKind.added,
-            _ => CodeLineKind.context,
+            100 || 101 || 300 => LineKind.removed,
+            >= 102 && <= 104 || >= 499 => LineKind.added,
+            _ => LineKind.context,
           },
         ),
     ];
@@ -541,7 +542,7 @@ void main() {
                   child: CodeView(
                     lines: lines,
                     controller: controller,
-                    topInset: CodeToolbar.height,
+                    topInset: Toolbar.rowHeight,
                     insets: const {102: SizedBox(height: 90)},
                   ),
                 ),
@@ -565,7 +566,7 @@ void main() {
 
     /// The line just below the toolbar. A change is shown two lines lower.
     int firstLine(CodeViewState view) =>
-        view.positionAt(const Offset(200, CodeToolbar.height + 5)).line;
+        view.positionAt(const Offset(200, Toolbar.rowHeight + 5)).line;
 
     bool enabled(WidgetTester tester, IconData icon) =>
         tester
@@ -654,6 +655,35 @@ void main() {
       await tester.pumpAndSettle();
       await tap(down);
       expect(firstLine(view), 299 - 2);
+    });
+
+    testWidgets('the change that an arrow leads to lights up for a moment', (
+      tester,
+    ) async {
+      await openWithToolbar(tester);
+      double? light(int row) {
+        final paint = tester.widget<CustomPaint>(paintedLine(row));
+        return (paint.painter! as CodeRowPainter).flash?.value;
+      }
+
+      await tester.tap(find.byTooltip('Next change'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      // It covers the whole change, and only that.
+      expect(light(98), isNull);
+      expect(light(99), 1);
+      expect(light(103), 1);
+      expect(light(104), isNull);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(light(99), inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      expect(light(99), 0);
+
+      await tester.tap(find.byTooltip('Next change'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(light(299), 1);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('arrows count from the screen after a selection scrolls', (
@@ -765,10 +795,7 @@ void main() {
     testWidgets('dragging the change track scrolls the file', (tester) async {
       final view = await openWithToolbar(tester);
       // The toolbar must not cover the scrollbar at the top of the file.
-      expect(
-        tester.getTopLeft(find.byType(ChangeTrack)).dy,
-        CodeToolbar.height,
-      );
+      expect(tester.getTopLeft(find.byType(ChangeTrack)).dy, Toolbar.rowHeight);
       await tester.tapAt(const Offset(795, 320));
       await tester.pumpAndSettle();
       expect(view.positionAt(const Offset(200, 300)).line, closeTo(250, 10));
@@ -782,10 +809,1050 @@ void main() {
     });
   });
 
+  testWidgets('a long press on a tab selects the space, not the word', (
+    tester,
+  ) async {
+    final view = await open(tester, [CodeLine('\treturn;', number: 1)]);
+    final word = view.caretAt(const CodePosition(0, 1));
+    await tester.longPressAt(word + const Offset(-4, -10));
+    await tester.pumpAndSettle();
+    expect(view.selection.text, '\t');
+  });
+
+  testWidgets('a comment for a line that is not there comes last', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      numbered(3),
+      insets: const {2: Text('on 3'), 9: Text('on 10'), -5: Text('above')},
+    );
+    expect(tester.takeException(), isNull);
+    final [above, on3, on10] = [
+      for (final text in ['above', 'on 3', 'on 10'])
+        tester.getTopLeft(find.text(text)).dy,
+    ];
+    expect(above, 0);
+    expect(on3, greaterThan(above));
+    expect(on10, greaterThan(on3));
+  });
+
+  testWidgets('the track moves its marks when a comment grows', (tester) async {
+    final height = ValueNotifier(20.0);
+    addTearDown(height.dispose);
+    await open(
+      tester,
+      [...numbered(3), CodeLine('new', number: 4, kind: LineKind.added)],
+      insets: {
+        0: ValueListenableBuilder(
+          valueListenable: height,
+          builder: (_, height, _) => SizedBox(height: height),
+        ),
+      },
+    );
+    await tester.pumpAndSettle();
+    final track = tester.renderObject(
+      find.descendant(
+        of: find.byType(ChangeTrack),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+    expect(track.debugNeedsPaint, isFalse);
+    height.value = 120;
+    await tester.pump();
+    // Its new height is known after this frame, so the track is drawn again.
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    expect(track.debugNeedsPaint, isTrue);
+  });
+
+  group('side by side', () {
+    final long = 'const text = ${'word ' * 30};';
+    final old = [CodeLine('a', number: 1), CodeLine('old', number: 2), null];
+    final now = [
+      CodeLine('a', number: 1),
+      CodeLine(long, number: 2, kind: LineKind.added),
+      CodeLine('last', number: 3, kind: LineKind.added),
+    ];
+
+    Future<CodeViewState> openBoth(
+      WidgetTester tester,
+      List<CodeLine?> old,
+      List<CodeLine?> now,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CodeView(lines: now, oldLines: old),
+          ),
+        ),
+      );
+      return tester.state(find.byType(CodeView));
+    }
+
+    testWidgets('long lines wrap, and never scroll sideways', (tester) async {
+      await openBoth(tester, old, now);
+      final [first, second, third] = [
+        for (var i = 0; i < 3; i++) tester.getSize(paintedLine(i)).height,
+      ];
+      expect(second, greaterThanOrEqualTo(3 * first));
+      expect(second % first, 0);
+      expect(third, first);
+      expect(tester.getSize(paintedLine(1)).width, 800 - ChangeTrack.width);
+    });
+
+    testWidgets('a selection stays on the side where it starts', (
+      tester,
+    ) async {
+      final view = await openBoth(tester, old, now);
+      final press = await tester.startGesture(const Offset(60, 10));
+      await tester.pump(const Duration(milliseconds: 700));
+      // Towards the last row, over the other side.
+      await press.moveTo(const Offset(700, 30));
+      await tester.pump();
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(view.selection.column, 0);
+      expect(view.selection.text, 'a\nold');
+
+      await tester.longPressAt(const Offset(450, 10));
+      await tester.pumpAndSettle();
+      expect(view.selection.column, 1);
+      expect(view.selection.text, 'a');
+    });
+
+    testWidgets('a selection can cover the parts of a wrapped line', (
+      tester,
+    ) async {
+      final view = await openBoth(tester, old, now);
+      final row = tester.getRect(paintedLine(1));
+      await tester.longPressAt(Offset(460, row.bottom - 10));
+      await tester.pumpAndSettle();
+      expect(view.selection.text, 'word');
+      final start = view.caretAt(view.selection.start);
+      final end = view.caretAt(view.selection.end, atEnd: true);
+      expect(start.dy, closeTo(row.bottom, 0.1));
+      expect(end.dy, start.dy);
+      expect(end.dx, greaterThan(start.dx));
+    });
+
+    testWidgets('the separator gives one side more room', (tester) async {
+      final many = [
+        for (var i = 1; i <= 300; i++) CodeLine('$i $long', number: i),
+      ];
+      final chosen = <double>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CodeView(lines: many, oldLines: many, onSplit: chosen.add),
+          ),
+        ),
+      );
+      final view = tester.state<CodeViewState>(find.byType(CodeView));
+      const middle = (800 - ChangeTrack.width) / 2;
+      // It lies over the code, which still scrolls.
+      await tester.dragFrom(const Offset(middle, 400), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      final first = view.positionAt(const Offset(60, 1)).line;
+      expect(first, greaterThan(0));
+      final height = tester.getSize(paintedLine(first + 1)).height;
+      expect(chosen, isEmpty);
+
+      await tester.dragFrom(const Offset(middle, 300), const Offset(-250, 0));
+      await tester.pumpAndSettle();
+      final share = (middle - 250) / (middle * 2);
+      expect(chosen.single, closeTo(share, 0.01));
+      expect(view.positionAt(const Offset(60, 1)).line, first);
+      // The wide side decides where lines wrap, also for the narrow one.
+      expect(tester.getSize(paintedLine(first + 1)).height, lessThan(height));
+
+      // Each side is where the separator says.
+      await tester.longPressAt(const Offset(middle - 100, 300));
+      await tester.pumpAndSettle();
+      expect(view.selection.column, 1);
+      await tester.longPressAt(const Offset(100, 300));
+      await tester.pumpAndSettle();
+      expect(view.selection.column, 0);
+
+      // It stays on screen, and settles in the middle when close to it.
+      await tester.dragFrom(
+        const Offset(middle - 250, 200),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(chosen.last, CodeView.minSplit);
+      final at = chosen.last * middle * 2;
+      await tester.dragFrom(Offset(at, 200), Offset(middle - at + 8, 0));
+      await tester.pumpAndSettle();
+      expect(chosen.last, 0.5);
+      expect(tester.getSize(paintedLine(first + 1)).height, height);
+    });
+
+    testWidgets('the grip of the separator lets other touches through', (
+      tester,
+    ) async {
+      final many = [
+        for (var i = 1; i <= 300; i++) CodeLine('$i $long', number: i),
+      ];
+      final chosen = <double>[];
+      Widget build({Widget? instead}) => MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body:
+              instead ??
+              CodeView(lines: many, oldLines: many, onSplit: chosen.add),
+        ),
+      );
+      await tester.pumpWidget(build());
+      final view = tester.state<CodeViewState>(find.byType(CodeView));
+      const grip = Offset((800 - ChangeTrack.width) / 2, 300);
+      await tester.dragFrom(grip, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(view.positionAt(const Offset(60, 1)).line, greaterThan(0));
+
+      final a = await tester.startGesture(grip, pointer: 11);
+      final b = await tester.startGesture(
+        grip + const Offset(0, 100),
+        pointer: 12,
+      );
+      await b.moveBy(const Offset(0, 60));
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+      expect(view.zoom, closeTo(1.6, 0.1));
+      expect(chosen, isEmpty);
+      view.resetZoom();
+      await tester.pumpAndSettle();
+
+      // Holding it first is a long press.
+      final hold = await tester.startGesture(grip);
+      await tester.pump(const Duration(milliseconds: 700));
+      await hold.moveBy(const Offset(-200, 0));
+      await tester.pump();
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(view.selection.isEmpty, isTrue);
+      expect(chosen.single, closeTo(0.25, 0.01));
+
+      // Turning the phone replaces the view while a finger is down.
+      final drag = await tester.startGesture(grip - const Offset(200, 0));
+      await drag.moveBy(const Offset(-20, 0));
+      await drag.moveBy(const Offset(-80, 0));
+      await tester.pump();
+      await tester.pumpWidget(build(instead: const SizedBox()));
+      await drag.up();
+      expect(chosen, hasLength(2));
+      expect(chosen.last, lessThan(0.2));
+
+      // Also while the grip is held.
+      await tester.pumpWidget(build());
+      final held = await tester.startGesture(grip);
+      await tester.pump(const Duration(milliseconds: 700));
+      await held.moveBy(const Offset(200, 0));
+      await tester.pump();
+      await tester.pumpWidget(build(instead: const SizedBox()));
+      await held.up();
+      await tester.pumpAndSettle();
+      expect(chosen, hasLength(3));
+      expect(chosen.last, closeTo(0.75, 0.01));
+    });
+
+    testWidgets('a narrow side scrolls sideways on its own', (tester) async {
+      final chosen = <double>[];
+      final wide = [CodeLine('start ${'middle ' * 3}finish', number: 1)];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CodeView(lines: wide, oldLines: wide, onSplit: chosen.add),
+          ),
+        ),
+      );
+      final view = tester.state<CodeViewState>(find.byType(CodeView));
+      double textAt(int column) {
+        view.selection.select(
+          const CodePosition(0, 0),
+          const CodePosition(0, 1),
+          column: column,
+        );
+        return view.caretAt(view.selection.start).dx;
+      }
+
+      // Everything fits, so nothing scrolls.
+      const middle = (800 - ChangeTrack.width) / 2;
+      final fitting = (textAt(0), textAt(1));
+      await tester.dragFrom(const Offset(200, 200), const Offset(-150, 0));
+      await tester.dragFrom(const Offset(600, 200), const Offset(-150, 0));
+      await tester.pumpAndSettle();
+      expect((textAt(0), textAt(1)), fitting);
+
+      // To a quarter for the old side.
+      await tester.dragFrom(const Offset(middle, 200), const Offset(-196, 0));
+      await tester.pumpAndSettle();
+      final split = chosen.single * middle * 2;
+      final now = textAt(1);
+      await tester.dragFrom(const Offset(150, 200), const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(textAt(0), lessThan(fitting.$1 - 60));
+      expect(textAt(1), now);
+      await tester.fling(
+        find.byType(CodeView),
+        const Offset(-300, 0),
+        2000,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      // The wide side has nothing more to show.
+      expect(textAt(1), now);
+
+      // To its end, where the last word is.
+      for (var i = 0; i < 5; i++) {
+        await tester.dragFrom(const Offset(140, 200), const Offset(-120, 0));
+      }
+      await tester.pumpAndSettle();
+      await tester.longPressAt(Offset(split - 45, 10));
+      await tester.pumpAndSettle();
+      expect((view.selection.column, view.selection.text), (0, 'finish'));
+      final end = view.caretAt(view.selection.end, atEnd: true).dx;
+      expect(end, lessThan(split));
+
+      // The menu does not stop the code from scrolling back.
+      for (var i = 0; i < 5; i++) {
+        await tester.dragFrom(const Offset(40, 300), const Offset(130, 0));
+      }
+      await tester.pumpAndSettle();
+      expect(textAt(0), fitting.$1);
+
+      // Selecting towards the separator brings the rest into view.
+      final press = await tester.startGesture(const Offset(80, 10));
+      await tester.pump(const Duration(milliseconds: 700));
+      await press.moveTo(Offset(split - 5, 10));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(view.selection.text, endsWith('finish'));
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(textAt(0), lessThan(0));
+    });
+
+    testWidgets('both sides scroll the code, and buttons can be tapped', (
+      tester,
+    ) async {
+      final many = [
+        for (var i = 1; i <= 300; i++) CodeLine('$i $long', number: i),
+      ];
+      var taps = 0;
+      for (final split in [0.5, 0.3]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: Scaffold(
+              body: CodeView(
+                key: ValueKey(split),
+                lines: many,
+                oldLines: many,
+                split: split,
+                insets: {
+                  -1: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final name in ['left', 'right'])
+                        TextButton(onPressed: () => taps++, child: Text(name)),
+                    ],
+                  ),
+                },
+              ),
+            ),
+          ),
+        );
+        taps = 0;
+        await tester.tap(find.text('left'));
+        await tester.tap(find.text('right'));
+        expect(taps, 2);
+        final view = tester.state<CodeViewState>(find.byType(CodeView));
+        var last = view.positionAt(const Offset(60, 100)).line;
+        for (final x in [100.0, 600.0]) {
+          await tester.dragFrom(Offset(x, 500), const Offset(0, -300));
+          await tester.pumpAndSettle();
+          final line = view.positionAt(const Offset(60, 100)).line;
+          expect(line, greaterThan(last));
+          last = line;
+        }
+      }
+    });
+
+    testWidgets('zooming a narrow side keeps the code under the fingers', (
+      tester,
+    ) async {
+      final many = [
+        for (var i = 1; i <= 300; i++) CodeLine('$i $long', number: i),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CodeView(lines: many, oldLines: many, split: 0.3),
+          ),
+        ),
+      );
+      final view = tester.state<CodeViewState>(find.byType(CodeView));
+      await tester.dragFrom(const Offset(200, 300), const Offset(-120, 0));
+      await tester.pumpAndSettle();
+      const centre = Offset(120, 300);
+      await tester.longPressAt(centre);
+      await tester.pumpAndSettle();
+      final before = view.positionAt(centre);
+      expect(view.selection.column, 0);
+      final (a, b) = await pinchStart(tester, centre, 100);
+      await a.moveTo(centre - const Offset(0, 130));
+      await b.moveTo(centre + const Offset(0, 130));
+      await tester.pump();
+      expect(view.zoom, closeTo(1.3, 0.05));
+      expect(view.positionAt(centre), before);
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+      view.resetZoom();
+      await tester.pumpAndSettle();
+
+      // Zooming on the other side keeps what is at the left edge of this one.
+      const edge = Offset(5, 300);
+      double shift() => view.caretAt(view.selection.start).dx / view.zoom;
+      final shiftBefore = shift();
+      expect(view.positionAt(edge).line, greaterThan(0));
+      final (c, d) = await pinchStart(tester, const Offset(500, 300), 100);
+      await c.moveTo(const Offset(500, 170));
+      await d.moveTo(const Offset(500, 430));
+      await tester.pump();
+      expect(view.zoom, closeTo(1.3, 0.05));
+      expect(shift(), closeTo(shiftBefore, 1));
+      await c.up();
+      await d.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('handles do not show over the other side', (tester) async {
+      Future<void> show(double split) => tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CodeView(lines: now, oldLines: now, split: split),
+          ),
+        ),
+      );
+      await show(0.5);
+      final view = tester.state<CodeViewState>(find.byType(CodeView));
+      await tester.longPressAt(const Offset(250, 30));
+      await tester.pumpAndSettle();
+      expect(view.selection.text, 'word');
+      Iterable<double> shown() => tester
+          .widgetList<Opacity>(
+            find.descendant(
+              of: find.byType(CodeView),
+              matching: find.byType(Opacity),
+            ),
+          )
+          .map((handle) => handle.opacity);
+      expect(shown(), [1, 1]);
+      await show(0.2);
+      await tester.pumpAndSettle();
+      expect(shown(), [0, 0]);
+    });
+
+    testWidgets('zooming wraps lines again and keeps the place', (
+      tester,
+    ) async {
+      final many = [
+        for (var i = 1; i <= 300; i++) CodeLine('$i $long', number: i),
+      ];
+      final view = await openBoth(tester, many, many);
+      await tester.drag(find.byType(CodeView), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      const centre = Offset(400, 300);
+      final before = view.positionAt(centre).line;
+      final heightBefore = tester.getSize(paintedLine(before)).height;
+      final (a, b) = await pinchStart(tester, centre, 100);
+      await a.moveTo(centre - const Offset(0, 160));
+      await b.moveTo(centre + const Offset(0, 160));
+      await tester.pump();
+      expect(view.positionAt(centre).line, before);
+      expect(
+        tester.getSize(paintedLine(before)).height,
+        greaterThan(heightBefore * 1.6),
+      );
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+    });
+  });
+
+  testWidgets('a new view of the same file starts at the same place', (
+    tester,
+  ) async {
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    Future<CodeViewState> show(Widget view) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
+      await tester.pump();
+      return tester.state(find.byType(CodeView));
+    }
+
+    final all = numbered(500);
+    var view = await show(
+      CodeView(key: const Key('full'), lines: all, controller: controller),
+    );
+    await tester.drag(find.byType(CodeView), const Offset(0, -4000));
+    await tester.pumpAndSettle();
+    final top = view.positionAt(Offset.zero).line + 1;
+    expect(top, greaterThan(100));
+
+    // Only every third line, with a widget of a height that is not known.
+    final some = [
+      for (final line in all)
+        if (line.number! % 3 == 0) line,
+    ];
+    view = await show(
+      CodeView(
+        key: const Key('some'),
+        lines: some,
+        insets: const {4: SizedBox(height: 90)},
+        controller: controller,
+      ),
+    );
+    final shown = some[view.positionAt(Offset.zero).line].number!;
+    expect(shown - top, inInclusiveRange(0, 2));
+
+    // Adding lines above moves nothing.
+    view = await show(
+      CodeView(key: const Key('some'), lines: all, controller: controller),
+    );
+    expect(view.positionAt(Offset.zero).line + 1, shown);
+  });
+
+  group('keeps its place', () {
+    const bar = 80.0;
+
+    Future<CodeViewState> show(
+      WidgetTester tester,
+      List<CodeLine?> lines, {
+      List<CodeLine?>? oldLines,
+      CodeViewController? controller,
+      double topInset = bar,
+      double textScale = 1,
+      Map<int, Widget> insets = const {},
+      Key? key,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery.withClampedTextScaling(
+            minScaleFactor: textScale,
+            maxScaleFactor: textScale,
+            child: Scaffold(
+              body: CodeView(
+                key: key,
+                lines: lines,
+                oldLines: oldLines,
+                insets: insets,
+                controller: controller,
+                topInset: topInset,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return tester.state(find.byType(CodeView));
+    }
+
+    CodeViewController newController() {
+      final controller = CodeViewController();
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    String topLine(
+      CodeViewState view,
+      List<CodeLine?> lines, {
+      double inset = bar,
+    }) => lines[view.positionAt(Offset(60, inset + 1)).line]!.text;
+
+    /// Lines 201 to 260 are new, and replace 60 old ones.
+    final now = [
+      for (var i = 1; i <= 500; i++)
+        CodeLine(
+          'line $i',
+          number: i,
+          kind: i > 200 && i <= 260 ? LineKind.added : LineKind.context,
+        ),
+    ];
+    final removed = [
+      for (var i = 201; i <= 260; i++)
+        CodeLine('old $i', number: i, kind: LineKind.removed),
+    ];
+    final unified = [...now.take(200), ...removed, ...now.skip(200)];
+    final before = [
+      for (final line in now)
+        line.kind == LineKind.added
+            ? removed[line.number! - 201]
+            : CodeLine(line.text, number: line.number),
+    ];
+
+    Future<void> scrollTo(WidgetTester tester, int row) async {
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(
+        row * CodeMetrics(fontSize: 13, highestNumber: 1).lineHeight,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('below a toolbar of another height', (tester) async {
+      final controller = newController();
+      var view = await show(
+        tester,
+        now,
+        controller: controller,
+        key: const Key('a'),
+      );
+      await scrollTo(tester, 100);
+      expect(topLine(view, now), 'line 101');
+      view = await show(
+        tester,
+        now,
+        controller: controller,
+        topInset: 40,
+        key: const Key('b'),
+      );
+      expect(topLine(view, now, inset: 40), 'line 101');
+    });
+
+    testWidgets('among removed lines', (tester) async {
+      final controller = newController();
+      var view = await show(
+        tester,
+        unified,
+        controller: controller,
+        key: const Key('unified'),
+      );
+      await scrollTo(tester, 230);
+      expect(topLine(view, unified), 'old 231');
+      view = await show(
+        tester,
+        now,
+        oldLines: before,
+        controller: controller,
+        key: const Key('both'),
+      );
+      expect(topLine(view, before), 'old 231');
+      view = await show(
+        tester,
+        unified,
+        controller: controller,
+        key: const Key('unified'),
+      );
+      expect(topLine(view, unified), 'old 231');
+
+      // The full file has no removed lines. The added ones that replace them
+      // come up from far below.
+      view = await show(
+        tester,
+        now,
+        controller: controller,
+        key: const Key('full'),
+      );
+      final top = view.positionAt(const Offset(60, bar + 1)).line;
+      expect(now[top].number, inInclusiveRange(198, 201));
+    });
+
+    testWidgets('when lines are added above during a fling', (tester) async {
+      final some = now.sublist(50);
+      final view = await show(tester, some);
+      await tester.fling(find.byType(CodeView), const Offset(0, -300), 3000);
+      await tester.pump(const Duration(milliseconds: 100));
+      final top = topLine(view, some);
+      await show(tester, now);
+      expect(topLine(view, now), top);
+      await tester.pumpAndSettle();
+      expect(topLine(view, now), top);
+    });
+
+    testWidgets('when lines are added on the way to a change', (tester) async {
+      final controller = newController();
+      final some = now.sublist(50);
+      final view = await show(tester, some, controller: controller);
+      controller.nextChange();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      await show(tester, now, controller: controller);
+      await tester.pumpAndSettle();
+      // Two lines above the change.
+      expect(topLine(view, now), 'line 199');
+      expect(controller.hasNextChange, isFalse);
+    });
+
+    testWidgets('when lines are added during a pinch', (tester) async {
+      final some = now.sublist(50);
+      final view = await show(tester, some);
+      await scrollTo(tester, 100);
+      const centre = Offset(300, 300);
+      final (a, b) = await pinchStart(tester, centre, 50);
+      await a.moveTo(centre - const Offset(0, 60));
+      await b.moveTo(centre + const Offset(0, 60));
+      await tester.pump();
+      final line = some[view.positionAt(centre).line].text;
+      await show(tester, now);
+      expect(now[view.positionAt(centre).line].text, line);
+      await a.moveTo(centre - const Offset(0, 80));
+      await b.moveTo(centre + const Offset(0, 80));
+      await tester.pump();
+      expect(now[view.positionAt(centre).line].text, line);
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('when wrapped lines get another width or size', (tester) async {
+      addTearDown(tester.view.reset);
+      final wide = [
+        for (var i = 1; i <= 300; i++)
+          CodeLine('$i ${'word ' * 20}', number: i),
+      ];
+      final view = await show(tester, wide, oldLines: wide);
+      await tester.drag(find.byType(CodeView), const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      final top = topLine(view, wide);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(500, 600);
+      await tester.pumpAndSettle();
+      expect(topLine(view, wide), top);
+      await show(tester, wide, oldLines: wide, textScale: 1.6);
+      await tester.pumpAndSettle();
+      expect(topLine(view, wide), top);
+    });
+  });
+
+  ScrollPosition scrollOf(WidgetTester tester) => tester
+      .widget<CustomScrollView>(find.byType(CustomScrollView))
+      .controller!
+      .position;
+
+  final lineHeight = CodeMetrics(fontSize: 13, highestNumber: 1).lineHeight;
+
+  testWidgets('a very long wrapped line stays in place', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(800, 600);
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    final lines = [
+      for (var i = 1; i <= 100; i++)
+        CodeLine(i == 50 ? 'word ' * 800 : 'line $i', number: i),
+    ];
+    Future<CodeViewState> show({required bool both}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CodeView(
+              key: ValueKey(both),
+              lines: lines,
+              oldLines: both ? lines : null,
+              controller: controller,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester.state(find.byType(CodeView));
+    }
+
+    var view = await show(both: true);
+    scrollOf(tester).jumpTo((49 + 40) * lineHeight);
+    await tester.pumpAndSettle();
+    int top() => view.positionAt(const Offset(60, 1)).line;
+    expect(top(), 49);
+    tester.view.physicalSize = const Size(1600, 600);
+    await tester.pumpAndSettle();
+    expect(top(), 49);
+    view = await show(both: false);
+    expect(top(), 49);
+  });
+
+  testWidgets('from lines removed at the end, another view shows its end', (
+    tester,
+  ) async {
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    final kept = numbered(500);
+    final all = [
+      ...kept,
+      for (var i = 501; i <= 600; i++)
+        CodeLine('old $i', number: i, kind: LineKind.removed),
+    ];
+    Future<void> show(List<CodeLine> lines) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CodeView(
+            key: ValueKey(lines.length),
+            lines: lines,
+            controller: controller,
+          ),
+        ),
+      ),
+    );
+    await show(all);
+    scrollOf(tester).jumpTo(548 * lineHeight);
+    await tester.pumpAndSettle();
+    await show(kept);
+    await tester.pumpAndSettle();
+    expect(paintedLine(499), findsOne);
+  });
+
+  testWidgets('the arrows return after a message took the place of the code', (
+    tester,
+  ) async {
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    final code = ValueNotifier(true);
+    addTearDown(code.dispose);
+    final lines = [
+      for (var i = 1; i <= 500; i++)
+        CodeLine(
+          'line $i',
+          number: i,
+          kind: i == 200 ? LineKind.added : LineKind.context,
+        ),
+    ];
+    // The toolbar is built once, as on the real screen.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              CodeToolbar(title: 'a.ts', controller: controller),
+              Expanded(
+                child: ValueListenableBuilder(
+                  valueListenable: code,
+                  builder: (_, isCode, _) => isCode
+                      ? CodeView(lines: lines, controller: controller)
+                      : const Text('Loading'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    bool canGoOn() =>
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.arrow_downward),
+            )
+            .onPressed !=
+        null;
+    expect(canGoOn(), isTrue);
+    code.value = false;
+    await tester.pumpAndSettle();
+    expect(canGoOn(), isFalse);
+    code.value = true;
+    await tester.pumpAndSettle();
+    expect(canGoOn(), isTrue);
+  });
+
+  testWidgets('colours that arrive do not reset the arrows', (tester) async {
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    Future<CodeViewState> show() async {
+      final lines = [
+        for (var i = 1; i <= 500; i++)
+          CodeLine(
+            'line $i',
+            number: i,
+            kind: i % 60 == 0 ? LineKind.added : LineKind.context,
+          ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CodeView(lines: lines, controller: controller),
+          ),
+        ),
+      );
+      await tester.pump();
+      return tester.state(find.byType(CodeView));
+    }
+
+    final view = await show();
+    controller.nextChange();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    await show();
+    controller.nextChange();
+    await tester.pumpAndSettle();
+    // Two lines above the second change.
+    expect(view.positionAt(const Offset(60, 5)).line + 1, 118);
+  });
+
+  testWidgets('knows its full height, also with rows of mixed heights', (
+    tester,
+  ) async {
+    final lines = [
+      for (var i = 1; i <= 200; i++)
+        CodeLine(i > 100 ? 'word ' * 50 : 'x', number: i),
+    ];
+    Future<ScrollPosition> show(Map<int, Widget> insets) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CodeView(lines: lines, oldLines: lines, insets: insets),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return scrollOf(tester);
+    }
+
+    const inset = SizedBox(height: 50);
+    final position = await show(const {20: inset});
+    final extent = position.maxScrollExtent;
+    // Only the numbers of rows around the comment change.
+    await show(const {10: inset});
+    expect(position.maxScrollExtent, extent);
+    position.jumpTo(extent);
+    await tester.pumpAndSettle();
+    expect(position.maxScrollExtent, extent);
+    expect(paintedLine(199), findsOne);
+  });
+
+  testWidgets('the arrows follow a change of the text size', (tester) async {
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    // These fit on the screen until the text gets larger.
+    final lines = [
+      for (var i = 1; i <= 25; i++)
+        CodeLine(
+          'line $i',
+          number: i,
+          kind: i == 24 ? LineKind.added : LineKind.context,
+        ),
+    ];
+    Future<void> show(double scale) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery.withClampedTextScaling(
+            minScaleFactor: scale,
+            maxScaleFactor: scale,
+            child: Scaffold(
+              body: CodeView(lines: lines, controller: controller),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(1);
+    expect(controller.hasNextChange, isFalse);
+    await show(2);
+    expect(controller.hasNextChange, isTrue);
+  });
+
+  testWidgets('turning the phone during a fling is fine', (tester) async {
+    addTearDown(tester.view.reset);
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    final lines = [
+      for (var i = 1; i <= 100; i++) CodeLine('word ' * 30, number: i),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              CodeToolbar(title: 'a.ts', controller: controller),
+              Expanded(
+                child: CodeView(
+                  lines: lines,
+                  oldLines: lines,
+                  controller: controller,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final position = scrollOf(tester);
+    position.jumpTo(position.maxScrollExtent - 300);
+    await tester.pump();
+    await tester.fling(find.byType(CodeView), const Offset(0, -100), 1500);
+    await tester.pump(const Duration(milliseconds: 50));
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1600, 1200);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without a view, the bars show and the zoom can be reset', (
+    tester,
+  ) async {
+    final controller = CodeViewController(zoom: 2);
+    addTearDown(controller.dispose);
+    Future<void> show(Widget view) =>
+        tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
+    await show(CodeView(lines: numbered(500), controller: controller));
+    await tester.drag(find.byType(CodeView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(controller.toolbarVisible, isFalse);
+    await show(const Text('Too large'));
+    await tester.pump();
+    expect(controller.toolbarVisible, isTrue);
+    expect(controller.hasNextChange, isFalse);
+    controller.resetZoom();
+    expect(controller.zoom, 1);
+    await show(CodeView(lines: numbered(500), controller: controller));
+    expect(tester.state<CodeViewState>(find.byType(CodeView)).zoom, 1);
+  });
+
+  testWidgets('the sideways scrollbar stays above the bar at the bottom', (
+    tester,
+  ) async {
+    final controller = CodeViewController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CodeView(
+            lines: [
+              for (var i = 1; i <= 100; i++) CodeLine('x' * 300, number: i),
+            ],
+            controller: controller,
+            bottomInset: 44,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    EdgeInsets padding() =>
+        tester.widget<RawScrollbar>(find.byType(RawScrollbar)).padding!
+            as EdgeInsets;
+    expect(padding().bottom, 44);
+    await tester.drag(find.byType(CodeView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(padding().bottom, 0);
+  });
+
   testWidgets('removed lines are red and added lines green', (tester) async {
     await open(tester, [
-      CodeLine('old', number: 1, kind: CodeLineKind.removed),
-      CodeLine('new', number: 1, kind: CodeLineKind.added),
+      CodeLine('old', number: 1, kind: LineKind.removed),
+      CodeLine('new', number: 1, kind: LineKind.added),
     ]);
     // Background, line number background and the bar at the left.
     expect(
@@ -813,10 +1880,10 @@ void main() {
           'x',
           number: i + 1,
           kind: i == 20
-              ? CodeLineKind.removed
+              ? LineKind.removed
               : i == 21
-              ? CodeLineKind.added
-              : CodeLineKind.context,
+              ? LineKind.added
+              : LineKind.context,
         ),
     ]);
     expect(
@@ -839,7 +1906,7 @@ void main() {
         CodeLine(''),
         CodeLine('\t\t// Ačiū 配信 👩‍💻'),
       ];
-      final selection = CodeSelectionController(lines)
+      final selection = CodeSelectionController([lines])
         ..select(
           CodePosition(2, lines[2].text.length),
           const CodePosition(0, 0),
@@ -868,12 +1935,38 @@ void main() {
     });
 
     test('survives colours arriving, but not a change of text', () {
-      final selection = CodeSelectionController([CodeLine('a'), CodeLine('bc')])
-        ..select(const CodePosition(0, 0), const CodePosition(1, 1));
-      selection.lines = [CodeLine('a', number: 1), CodeLine('bc')];
+      final selection = CodeSelectionController([
+        [CodeLine('a'), CodeLine('bc')],
+      ])..select(const CodePosition(0, 0), const CodePosition(1, 1));
+      final coloured = [
+        [CodeLine('a', number: 1), CodeLine('bc')],
+      ];
+      expect(selection.replaceLines(coloured), isTrue);
       expect(selection.text, 'a\nb');
-      selection.lines = [CodeLine('a'), CodeLine('xx')];
+      final different = [
+        [CodeLine('a'), CodeLine('xx')],
+      ];
+      expect(selection.replaceLines(different), isFalse);
       expect(selection.isEmpty, isTrue);
+    });
+
+    test('leaves out places where only the other side has a line', () {
+      final old = [CodeLine('a'), null, CodeLine('c')];
+      final now = [CodeLine('a'), CodeLine('b'), CodeLine('c')];
+      final selection = CodeSelectionController([old, now]);
+      const start = CodePosition(0, 0), end = CodePosition(2, 1);
+      selection.select(start, end, column: 0);
+      expect(selection.text, 'a\nc');
+      selection.select(start, end, column: 1);
+      expect(selection.text, 'a\nb\nc');
+    });
+
+    test('finds the word before a Windows line break', () {
+      final selection = CodeSelectionController([
+        [CodeLine('return x;\r')],
+      ]);
+      final (start, end) = selection.wordAt(const CodePosition(0, 9));
+      expect((start.offset, end.offset), (8, 9));
     });
 
     test('maps tabs to columns and back', () {
@@ -884,6 +1977,49 @@ void main() {
       for (var i = 0; i <= line.text.length; i++) {
         expect(line.toSource(line.toDisplay(i)), i);
       }
+      // Every place on a tab belongs to that tab.
+      expect(
+        [for (var i = 0; i < 9; i++) line.characterAt(i)],
+        [
+          ...[0, 0, 0, 0],
+          ...[1, 2, 3, 3, 4],
+        ],
+      );
+    });
+
+    test('cuts long lines at spaces, or anywhere when there are none', () {
+      List<String> cut(String text, int width) {
+        final line = CodeLine(text);
+        final starts = line.partsFor(width);
+        return [
+          for (var i = 0; i < starts.length; i++)
+            line.display.substring(
+              starts[i],
+              i + 1 < starts.length ? starts[i + 1] : null,
+            ),
+        ];
+      }
+
+      expect(cut('short', 10), ['short']);
+      expect(cut('', 10), ['']);
+      expect(cut('const x = await post();', 10), [
+        'const x = ',
+        'await ',
+        'post();',
+      ]);
+      expect(cut('abcdefghijklmnopqrstuvw', 10), [
+        'abcdefghij',
+        'klmnopqrst',
+        'uvw',
+      ]);
+      // Not right after the indentation, which would leave an empty line.
+      expect(cut('        veryLongName();', 12), [
+        '        very',
+        'LongName();',
+      ]);
+      // Not inside an emoji. Wide characters take two columns.
+      expect(cut('配信に失敗しました', 8), ['配信に失', '敗しまし', 'た']);
+      expect(cut('ab👩‍💻👩‍💻', 12), ['ab👩‍💻', '👩‍💻']);
     });
   });
 }

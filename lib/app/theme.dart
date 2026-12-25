@@ -15,7 +15,9 @@ abstract final class AppColors {
   static const attention = Color(0xFF8A4B00);
   static const added = Color(0xFF0F6B3A);
   static const addedGround = Color(0xFFDDF3E4);
+  static const addedOnInk = Color(0xFF8FE0AE);
   static const removed = Color(0xFFA62B1F);
+  static const removedOnInk = Color(0xFFFFB1A6);
   static const removedGround = Color(0xFFFBE3E0);
 }
 

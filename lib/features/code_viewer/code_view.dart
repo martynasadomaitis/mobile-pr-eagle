@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -10,13 +11,19 @@ import 'change_track.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
 import 'code_line_painter.dart';
+import 'code_rows.dart';
 import 'code_selection.dart';
+import 'sliver_rows.dart';
 
-/// Connects a toolbar to the [CodeView] it belongs to.
+/// Connects a toolbar to the [CodeView] it belongs to. A view that replaces
+/// another one with the same controller keeps its zoom and place in the file.
 class CodeViewController extends ChangeNotifier {
-  CodeViewState? _view;
+  CodeViewController({this._zoom = 1});
 
-  double _zoom = 1;
+  CodeViewState? _view;
+  _Place? _place;
+
+  double _zoom;
   bool _toolbarVisible = true;
   bool _hasPreviousChange = false;
   bool _hasNextChange = false;
@@ -25,12 +32,38 @@ class CodeViewController extends ChangeNotifier {
 
   /// False while the reader scrolls down.
   bool get toolbarVisible => _toolbarVisible;
-  bool get hasPreviousChange => _hasPreviousChange;
-  bool get hasNextChange => _hasNextChange;
+  bool get hasPreviousChange => _view != null && _hasPreviousChange;
+  bool get hasNextChange => _view != null && _hasNextChange;
 
-  void resetZoom() => _view?.resetZoom();
+  void resetZoom() {
+    // Without code on screen, the next code starts at this zoom.
+    final view = _view;
+    view == null ? _update(zoom: 1) : view.resetZoom();
+  }
+
   void previousChange() => _view?._goToChange(-1);
   void nextChange() => _view?._goToChange(1);
+
+  bool _isDisposed = false;
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
+  }
+
+  void _detach(CodeViewState view) {
+    if (_view != view) return;
+    _view = null;
+    // A message can take the place of the code. The bars then have to be there,
+    // without arrows. This runs while widgets are removed, so it has to wait.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (_isDisposed || _view != null) return;
+      _toolbarVisible = true;
+      _hasPreviousChange = _hasNextChange = false;
+      notifyListeners();
+    });
+  }
 
   void _update({
     double? zoom,
@@ -56,28 +89,55 @@ class CodeView extends StatefulWidget {
   const CodeView({
     super.key,
     required this.lines,
+    this.oldLines,
     this.insets = const {},
     this.controller,
     this.topInset = 0,
-    this.initialZoom = 1,
+    this.bottomInset = 0,
+    this.tintChanges = true,
+    this.split = 0.5,
+    this.onSplit,
     this.onComment,
-  });
+  }) : assert(oldLines == null || oldLines.length == lines.length);
 
-  final List<CodeLine> lines;
+  final List<CodeLine?> lines;
 
-  /// Widgets such as comments, keyed by the index of the line they follow.
+  /// Shown to the left of [lines]. Both then wrap at the width of the wider
+  /// side, and the narrower one scrolls sideways on its own. A
+  /// line on either side is null where only the other side has one.
+  final List<CodeLine?>? oldLines;
+
+  /// Widgets such as comments, keyed by the index of the line they follow. The
+  /// index is -1 above the first line. A [PreferredSizeWidget] has a known
+  /// height, so that the code around it can stay in place.
   final Map<int, Widget> insets;
   final CodeViewController? controller;
 
   /// Empty space above the first line, for a toolbar that covers the code.
   final double topInset;
-  final double initialZoom;
+
+  /// Space for a bar that covers the bottom while the toolbar shows.
+  final double bottomInset;
+
+  /// Whether changed lines have a coloured background and a + or − sign, and
+  /// not only a mark beside their number.
+  final bool tintChanges;
+
+  /// The share of the width that [oldLines] get.
+  final double split;
+
+  /// Called when the reader has dragged the separator to another [split].
+  final ValueChanged<double>? onSplit;
 
   /// Called with the first and last selected line index.
   final void Function(int first, int last)? onComment;
 
   static const minZoom = 0.6;
   static const maxZoom = 2.5;
+
+  /// How far the separator can go to either side.
+  static const minSplit = 0.1;
+  static const maxSplit = 0.9;
 
   @override
   State<CodeView> createState() => CodeViewState();
@@ -94,19 +154,29 @@ class _Segment {
   int get last => first + count - 1;
 }
 
-class CodeViewState extends State<CodeView>
-    with SingleTickerProviderStateMixin {
+class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   final _scrollX = ScrollController();
-  final _scrollY = ScrollController();
+
+  /// The old and the new side each scroll sideways on their own.
+  final _sideScrolls = [ScrollController(), ScrollController()];
+  final _scrollY = _StartingScrollController();
   final _area = GlobalKey();
   final _menu = OverlayPortalController();
-  late final Listenable _scroll = Listenable.merge([_scrollX, _scrollY]);
+  late final Listenable _scroll = Listenable.merge([
+    _scrollX,
+    _scrollY,
+    ..._sideScrolls,
+  ]);
   late final _physics = _PinchAwarePhysics(() => _pinching);
 
   late final CodeSelectionController selection = CodeSelectionController(
-    widget.lines,
+    _columnsOf(widget),
   )..addListener(_onSelectionChanged);
   late List<_Segment> _segments;
+  late CodeRows _rows;
+
+  /// Where to scroll to once the size of the view is known.
+  _Place? _startPlace;
 
   /// Heights from the last layout, keyed like [CodeView.insets].
   final _insetHeights = <int, double>{};
@@ -117,9 +187,11 @@ class CodeViewState extends State<CodeView>
   bool _layoutUpdatePending = false;
   CodeMetrics? _metrics;
   late CodeLayoutCache _cache;
-  late double _contentWidth;
 
-  late double _zoom = widget.initialZoom;
+  /// How wide each column has to be at 100% zoom to show its longest line.
+  late List<double> _contentWidths;
+
+  late double _zoom = widget.controller?.zoom ?? 1;
   double get zoom => _zoom;
 
   // Pinch
@@ -132,11 +204,30 @@ class CodeViewState extends State<CodeView>
   /// First and last line of every run of changed lines.
   late List<(int, int)> _changes;
 
-  /// The same runs, split into added and removed lines.
-  late List<(int, int, CodeLineKind)> _changeParts;
+  /// The same runs, split into added and removed lines. The last row comes
+  /// before the first one where removed lines are not shown.
+  late List<(int, int, LineKind)> _changeParts;
 
   /// The change the arrows went to last. Cleared when the reader scrolls.
   int? _currentChange;
+
+  /// First and last line of the change that an arrow led to, which lights up
+  /// for a moment.
+  (int, int)? _flashed;
+  late final _flashTime = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+    // It tells something, so it also shows where animations are turned off.
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  /// Stays strong until the code has arrived, and then fades.
+  late final Animation<double> _flash = _flashTime.drive(
+    Tween(
+      begin: 1.0,
+      end: 0.0,
+    ).chain(CurveTween(curve: const Interval(0.4, 1, curve: Curves.easeOut))),
+  );
   ScrollDirection _direction = ScrollDirection.idle;
 
   // Selecting
@@ -148,13 +239,22 @@ class CodeViewState extends State<CodeView>
   Rect _dragBounds = Rect.zero;
   void Function(Offset point)? _onDragTo;
 
-  /// Whether the change track is being dragged.
-  bool _seeking = false;
+  /// Whether the change track or the separator is being dragged.
+  bool _draggingControl = false;
+
+  late double _split;
+
+  void _setSplit(double value) => _split = value.isFinite
+      ? value.clamp(CodeView.minSplit, CodeView.maxSplit)
+      : 0.5;
 
   @override
   void initState() {
     super.initState();
     _autoScroll = createTicker(_onAutoScroll);
+    _setSplit(widget.split);
+    _startPlace = widget.controller?._place;
+    widget.controller?._place = null;
     _segments = _buildSegments();
     _findChanges();
     _scroll.addListener(_hideMenu);
@@ -166,33 +266,77 @@ class CodeViewState extends State<CodeView>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final fontSize = MediaQuery.textScalerOf(context).scale(13);
-    if (_metrics?.fontSize != fontSize) _measure(fontSize);
+    if (_metrics?.fontSize == fontSize) return;
+    if (_metrics == null) return _measure(fontSize);
+    _keepingPlace(() => _measure(fontSize));
+    _updateAfterLayout();
   }
 
   @override
   void didUpdateWidget(CodeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.lines, widget.lines)) {
-      selection.lines = widget.lines;
-      // The selection is gone if the text changed.
-      if (selection.a == null) _stopDrag();
-      _measure(_metrics!.fontSize);
-      _findChanges();
-    }
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?._view = null;
+      oldWidget.controller?._detach(this);
+    }
+    if (oldWidget.split != widget.split && widget.split != _split) {
+      _moveSplit(widget.split);
+    }
+    if (identical(oldWidget.lines, widget.lines) &&
+        identical(oldWidget.oldLines, widget.oldLines)) {
+      _segments = _buildSegments();
+    } else {
+      final columns = _columnsOf(widget);
+      final sameText = selection.replaceLines(columns);
+      if (selection.a == null) _stopDrag();
+      void replace() {
+        _measure(_metrics!.fontSize);
+        _findChanges();
+        _segments = _buildSegments();
+      }
+
+      if (sameText) {
+        // Usually only colours have arrived, so the arrows go on from here.
+        final current = _currentChange, flashed = _flashed;
+        final count = _changes.length;
+        replace();
+        if (_changes.length == count) {
+          _currentChange = current;
+          _flashed = flashed;
+        }
+      } else {
+        _keepingPlace(replace);
+      }
     }
     _attachController();
-    _segments = _buildSegments();
+  }
+
+  @override
+  void deactivate() {
+    if (widget.controller?._view == this && _scrollY.hasClients) {
+      widget.controller?._place = _place;
+    }
+    // Turning the phone ends a drag without telling. Others cannot be told
+    // while widgets are removed.
+    if (_draggingControl && _split != widget.split) {
+      final onSplit = widget.onSplit, split = _split;
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => onSplit?.call(split),
+      );
+    }
+    super.deactivate();
   }
 
   @override
   void dispose() {
-    if (widget.controller?._view == this) widget.controller?._view = null;
+    widget.controller?._detach(this);
     _autoScroll.dispose();
+    _flashTime.dispose();
     selection.dispose();
     _layoutChanged.dispose();
     _scrollX.dispose();
+    for (final scroll in _sideScrolls) {
+      scroll.dispose();
+    }
     _scrollY.dispose();
     _cache.dispose();
     super.dispose();
@@ -200,21 +344,76 @@ class CodeViewState extends State<CodeView>
 
   void _measure(double fontSize) {
     if (_metrics != null) _cache.dispose();
-    final highest = widget.lines.fold(0, (n, l) => math.max(n, l.number ?? 0));
+    final columns = _columnsOf(widget);
+    var highest = 0;
+    for (final lines in columns) {
+      for (final line in lines) {
+        highest = math.max(highest, line?.number ?? 0);
+      }
+    }
     final metrics = CodeMetrics(fontSize: fontSize, highestNumber: highest);
     _metrics = metrics;
     _cache = CodeLayoutCache(metrics);
-    _contentWidth = metrics.contentWidth(widget.lines);
+    _contentWidths = [for (final lines in columns) metrics.contentWidth(lines)];
+    _rows = CodeRows(columns, _partWidth);
+  }
+
+  static List<List<CodeLine?>> _columnsOf(CodeView widget) => [
+    ?widget.oldLines,
+    widget.lines,
+  ];
+
+  bool get _isSideBySide => widget.oldLines != null;
+
+  /// The widths of the old and the new lines at 100% zoom.
+  List<double> get _columnWidths => CodeMetrics.columnWidths(
+    _viewport.width / _zoom,
+    _isSideBySide ? 2 : 1,
+    _split,
+  );
+
+  /// Where long lines wrap, or null when they do not. The wider side decides
+  /// it for both. A narrow side scrolls sideways instead, because wrapping its
+  /// lines there would only pull the ones on the wide side apart.
+  int? get _partWidth => _isSideBySide && !_viewport.isEmpty
+      ? _metrics!.partWidth(_columnWidths.reduce(math.max))
+      : null;
+
+  /// Wraps lines again after the zoom or the size of the view has changed.
+  void _updateRows() {
+    if (_partWidth == _rows.partWidth) return;
+    _rows = CodeRows(_rows.columns, _partWidth);
   }
 
   List<_Segment> _buildSegments() {
     final segments = <_Segment>[];
-    var first = 0;
+    final count = widget.lines.length;
+    // Anything meant for a line that is not there comes after the last one.
+    final insets = <int, List<Widget>>{};
     for (final after in widget.insets.keys.toList()..sort()) {
-      segments.add(_Segment(first, after + 1 - first, widget.insets[after]));
+      insets
+          .putIfAbsent(after.clamp(-1, count - 1), () => [])
+          .add(widget.insets[after]!);
+    }
+    var first = 0;
+    for (final MapEntry(key: after, value: widgets) in insets.entries) {
+      if (widgets case [final PreferredSizeWidget only]) {
+        _insetHeights[after] = only.preferredSize.height;
+      }
+      segments.add(
+        _Segment(
+          first,
+          after + 1 - first,
+          widgets.length == 1
+              ? widgets.single
+              : Column(mainAxisSize: MainAxisSize.min, children: widgets),
+        ),
+      );
       first = after + 1;
     }
-    return segments..add(_Segment(first, widget.lines.length - first, null));
+    _insetHeights.removeWhere((after, _) => !insets.containsKey(after));
+    _insetTotals = null;
+    return segments..add(_Segment(first, count - first, null));
   }
 
   void _attachController() {
@@ -245,26 +444,130 @@ class CodeViewState extends State<CodeView>
     SchedulerBinding.instance.ensureVisualUpdate();
   }
 
+  // --- Place in the file
+
+  /// What is just below the toolbar.
+  _Place get _place {
+    final y = _y + widget.topInset;
+    final (row, fraction) = _lineAt(y);
+    CodeLine? removed;
+    for (final lines in _rows.columns) {
+      final line = lines.elementAtOrNull(row);
+      if (line?.kind == LineKind.removed) removed = line;
+    }
+    final now = _rows.columns.last.indexWhere(_isInNewFile, row);
+    return (
+      removed: removed?.number,
+      now: now < 0 ? null : _rows.columns.last[now]!.number,
+      fraction: fraction,
+      outside: _rows.length == 0
+          ? 0
+          : y - _topOfRow(row) - fraction * _heightOfRow(row),
+      distance: now < 0 ? 0 : _topOfRow(now) - y,
+    );
+  }
+
+  static bool _isInNewFile(CodeLine? line) =>
+      line != null && line.kind != LineKind.removed && line.number != null;
+
+  /// Where to scroll to, to show [place] at the same height as before. A line
+  /// that is not shown now gives way to the next one.
+  double _offsetOfPlace(_Place place) {
+    if (_rows.length == 0) return 0;
+    double scrollTo(double y) => (y - widget.topInset).clamp(0.0, _maxY);
+    double inside(int row) =>
+        _topOfRow(row) + place.fraction * _heightOfRow(row) + place.outside;
+
+    if (place.removed case final number?) {
+      for (final lines in _rows.columns) {
+        final row = lines.indexWhere(
+          (l) => l?.kind == LineKind.removed && l!.number == number,
+        );
+        if (row >= 0) return scrollTo(inside(row));
+      }
+    }
+    final lines = _rows.columns.last;
+    final row = place.now == null
+        ? -1
+        : lines.indexWhere(
+            (line) => _isInNewFile(line) && line!.number! >= place.now!,
+          );
+    // The place was after the last line that is here.
+    if (row < 0) return scrollTo(_topOfRow(lines.length - 1));
+    if (place.removed == null && lines[row]!.number == place.now) {
+      return scrollTo(inside(row));
+    }
+    // After many removed lines that are not here, it was far below.
+    return scrollTo(
+      _topOfRow(row) - place.distance.clamp(0.0, 3 * _lineHeight),
+    );
+  }
+
+  /// Runs [change], which moves lines, and keeps the first ones where they are.
+  void _keepingPlace(VoidCallback change) {
+    if (!_scrollY.hasClients) return change();
+    final place = _place;
+    final isMoving = _isScrolling && _pointers.isEmpty;
+    // An arrow is on its way to this line.
+    final goal = _currentChange == null || !isMoving
+        ? null
+        : _lineOfChange(_changes[_currentChange!]);
+    change();
+    _scrollY.position.correctPixels(_offsetOfPlace(place));
+    // It knew its line by an index that is no longer right.
+    if (_pinch != null) _measurePinch();
+    _afterFrame(() {
+      // The heights of comments are known only now.
+      final offset = _offsetOfPlace(place);
+      // Any movement still aims at a place among the old lines.
+      if ((offset - _y).abs() > 1 || isMoving) _scrollY.jumpTo(offset);
+      if (goal == null) return;
+      final index = _changes.indexWhere(
+        (change) => _lineOfChange(change) == goal,
+      );
+      if (index >= 0) _moveToChange(index);
+    });
+  }
+
+  /// Tells the first line of a change apart from other lines.
+  (LineKind, int?) _lineOfChange((int, int) change) {
+    final line = _rows.columns
+        .map((lines) => lines[change.$1])
+        .firstWhere((line) => line?.isChanged ?? false)!;
+    return (line.kind, line.number);
+  }
+
   // --- Changes
 
   void _findChanges() {
     _changes = [];
     _changeParts = [];
     _currentChange = null;
-    for (var i = 0; i < widget.lines.length; i++) {
-      final kind = widget.lines[i].kind;
-      if (kind == CodeLineKind.context) continue;
-      if (_changes.isNotEmpty && _changes.last.$2 == i - 1) {
-        _changes.last = (_changes.last.$1, i);
+    _flashed = null;
+    void addPart(int first, int last, LineKind kind) {
+      final part = _changeParts.lastOrNull;
+      if (part != null && part.$2 == first - 1 && part.$3 == kind) {
+        _changeParts.last = (part.$1, last, kind);
       } else {
-        _changes.add((i, i));
+        _changeParts.add((first, last, kind));
       }
-      if (_changeParts.isNotEmpty &&
-          _changeParts.last.$2 == i - 1 &&
-          _changeParts.last.$3 == kind) {
-        _changeParts.last = (_changeParts.last.$1, i, kind);
+    }
+
+    final columns = _columnsOf(widget);
+    for (final lines in columns) {
+      for (final (row, line) in lines.indexed) {
+        if (line == null) continue;
+        if (line.removedAbove) addPart(row, row - 1, LineKind.removed);
+        if (line.kind != LineKind.context) addPart(row, row, line.kind);
+        if (line.removedBelow) addPart(row + 1, row, LineKind.removed);
+      }
+    }
+    for (var row = 0; row < widget.lines.length; row++) {
+      if (!columns.any((lines) => lines[row]?.isChanged ?? false)) continue;
+      if (_changes.isNotEmpty && _changes.last.$2 == row - 1) {
+        _changes.last = (_changes.last.$1, row);
       } else {
-        _changeParts.add((i, i, kind));
+        _changes.add((row, row));
       }
     }
   }
@@ -272,8 +575,10 @@ class CodeViewState extends State<CodeView>
   /// Where to scroll to show a change just below the toolbar, with two lines
   /// above it for context.
   double _offsetOfChange(int index) =>
-      (_topOfLine(_changes[index].$1) - widget.topInset - 2 * _lineHeight)
-          .clamp(0.0, _maxY);
+      (_topOfRow(_changes[index].$1) - widget.topInset - 2 * _lineHeight).clamp(
+        0.0,
+        _maxY,
+      );
 
   /// The change that an arrow leads to, or null at the ends of the file.
   int? _changeFrom(int step) {
@@ -281,16 +586,29 @@ class CodeViewState extends State<CodeView>
       final next = current + step;
       return next >= 0 && next < _changes.length ? next : null;
     }
-    for (var i = 0; i < _changes.length; i++) {
-      final index = step > 0 ? i : _changes.length - 1 - i;
-      if ((_offsetOfChange(index) - _y) * step > 1) return index;
+    // Later changes are never further up, so the first one that is below the
+    // place looked for can be found by halving.
+    final limit = step > 0 ? _y + 1 : _y - 1;
+    var low = 0, high = _changes.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      final offset = _offsetOfChange(middle);
+      if (step > 0 ? offset > limit : offset >= limit) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
     }
-    return null;
+    final index = step > 0 ? low : low - 1;
+    return index >= 0 && index < _changes.length ? index : null;
   }
 
   void _goToChange(int step) {
     final change = _changeFrom(step);
-    if (change == null) return;
+    if (change != null) _moveToChange(change);
+  }
+
+  void _moveToChange(int change) {
     final target = _offsetOfChange(change);
     // Long distances take no longer than short ones.
     const duration = Duration(milliseconds: 250);
@@ -299,19 +617,25 @@ class CodeViewState extends State<CodeView>
         target - (target - _y).sign * math.min(_viewport.height, target),
       );
     }
-    _currentChange = change;
+    setState(() {
+      _currentChange = change;
+      _flashed = _changes[change];
+    });
+    _flashTime.forward(from: 0);
     _scrollY.animateTo(target, duration: duration, curve: Curves.easeOut);
-    _scrollX.animateTo(0, duration: duration, curve: Curves.easeOut);
+    for (final scroll in _sidewaysScrolls) {
+      scroll.animateTo(0, duration: duration, curve: Curves.easeOut);
+    }
     _updateToolbar();
   }
 
-  /// Shows the toolbar when scrolling up or at the top, hides it when scrolling
-  /// down, and keeps the arrows up to date.
+  /// Shows the toolbar when scrolling up and at both ends of the file, hides it
+  /// when scrolling down, and keeps the arrows up to date.
   void _updateToolbar() {
     final controller = widget.controller;
     if (controller == null || !_scrollY.hasClients) return;
     controller._update(
-      toolbarVisible: _y <= widget.topInset
+      toolbarVisible: _y <= widget.topInset || _y >= _maxY - 1
           ? true
           : switch (_direction) {
               ScrollDirection.reverse => false,
@@ -328,7 +652,11 @@ class CodeViewState extends State<CodeView>
     // Two fingers moving apart also count as scrolling.
     _direction = _pinching ? ScrollDirection.idle : notification.direction;
     if (_direction != ScrollDirection.idle) _currentChange = null;
-    _updateToolbar();
+    // The layout can end a scroll. It is too late then to build the toolbar.
+    final isLayout =
+        SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks;
+    isLayout ? _updateAfterLayout() : _updateToolbar();
     return false;
   }
 
@@ -339,8 +667,9 @@ class CodeViewState extends State<CodeView>
     return [
       for (final (first, last, kind) in _changeParts)
         (
-          top: _topOfLine(first) / height,
-          bottom: (_topOfLine(last) + _lineHeight) / height,
+          top: _topOfRow(first) / height,
+          bottom:
+              (last < first ? _topOfRow(first) : _bottomOfRow(last)) / height,
           kind: kind,
         ),
     ];
@@ -354,52 +683,126 @@ class CodeViewState extends State<CodeView>
 
   void _seek(double fraction) {
     if (_pinching) return;
-    _seeking = true;
+    _draggingControl = true;
     _currentChange = null;
     _scrollY.jumpTo(
       (fraction * _contentHeight - _viewport.height / 2).clamp(0.0, _maxY),
     );
   }
 
-  void _endSeek() {
-    _seeking = false;
+  void _endControlDrag() {
+    _draggingControl = false;
     _afterFrame(_onRest);
+  }
+
+  // --- Separator between the old and the new lines
+
+  /// Its middle, from the left edge of the view.
+  double get _splitX =>
+      (_columnWidths.first + CodeMetrics.columnGap / 2) * _zoom;
+
+  void _moveSplit(double split) {
+    if (!_isSideBySide || _viewport.isEmpty) return _setSplit(split);
+    _keepingPlace(() {
+      _setSplit(split);
+      _updateRows();
+    });
+    _updateAfterLayout();
+  }
+
+  /// How far a finger that holds the grip is from the separator. Holding it
+  /// before dragging is a long press, which would select code elsewhere.
+  double? _heldGrip;
+
+  bool _isOnGrip(Offset local) =>
+      _isSideBySide &&
+      (local.dx - _splitX).abs() <= _Separator.touchWidth / 2 &&
+      (local.dy - _viewport.height / 2).abs() <= _Separator.gripHeight / 2;
+
+  void _dragSplitTo(double x) {
+    if (_pinching) return;
+    _draggingControl = true;
+    _hideMenu();
+    const gap = CodeMetrics.columnGap;
+    setState(
+      () => _moveSplit((x - gap / 2 * _zoom) / (_viewport.width - gap * _zoom)),
+    );
+  }
+
+  void _endSplitDrag() {
+    if (!_draggingControl) return;
+    // The middle is hard to hit by hand.
+    if ((_split - 0.5).abs() < 0.02) setState(() => _moveSplit(0.5));
+    _endControlDrag();
+    widget.onSplit?.call(_split);
   }
 
   // --- Geometry. "Content" is measured from the top left of the whole file.
 
   double get _lineHeight => _metrics!.lineHeight * _zoom;
-  double get _x => _scrollX.hasClients ? _scrollX.offset : 0;
+
+  /// What moves a column sideways, and all of them.
+  ScrollController _scrollOf(int column) =>
+      _isSideBySide ? _sideScrolls[column] : _scrollX;
+  List<ScrollController> get _sidewaysScrolls =>
+      _isSideBySide ? _sideScrolls : [_scrollX];
+
+  double _xOf(int column) {
+    final scroll = _scrollOf(column);
+    return scroll.hasClients ? scroll.offset : 0;
+  }
+
   double get _y => _scrollY.hasClients ? _scrollY.offset : 0;
+
+  /// The height of all insets up to the end of each segment.
+  List<double>? _insetTotals;
+
+  List<double> get _insetsUpTo => _insetTotals ??= () {
+    var sum = 0.0;
+    return [for (final segment in _segments) sum += _insetHeight(segment)];
+  }();
+
   double _insetHeight(_Segment segment) =>
       segment.inset == null ? 0 : _insetHeights[segment.last] ?? 0;
 
   double get _contentHeight =>
       widget.topInset +
-      widget.lines.length * _lineHeight +
-      _segments.fold(0.0, (sum, s) => sum + _insetHeight(s)) +
+      _rows.top(_rows.length) * _lineHeight +
+      _insetsUpTo.last +
       _bottomPadding;
   double get _maxY => math.max(0, _contentHeight - _viewport.height);
 
-  double _topOfLine(int line) {
-    var insets = widget.topInset;
-    for (final segment in _segments) {
-      if (segment.first + segment.count > line) break;
-      insets += _insetHeight(segment);
+  double _heightOfRow(int row) => _rows.height(row) * _lineHeight;
+  double _bottomOfRow(int row) => _topOfRow(row) + _heightOfRow(row);
+
+  double _topOfRow(int row) {
+    // The number of segments that end above the row.
+    var low = 0, high = _segments.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (_segments[middle].last < row) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
     }
-    return line * _lineHeight + insets;
+    final insets = low == 0 ? 0 : _insetsUpTo[low - 1];
+    return widget.topInset + insets + _rows.top(row) * _lineHeight;
   }
 
-  /// The line at a height, and how far down the line it is, from 0 to 1.
+  /// The row at a height, and how far down the row it is, from 0 to 1.
   (int, double) _lineAt(double contentY) {
     var top = widget.topInset;
     for (final segment in _segments) {
-      final height = segment.count * _lineHeight;
+      final first = _rows.top(segment.first);
+      final height =
+          (_rows.top(segment.first + segment.count) - first) * _lineHeight;
       if (contentY < top + height || segment.inset == null) {
-        final lines = (contentY - top) / _lineHeight;
-        final last = math.max(0, widget.lines.length - 1);
-        final line = math.max(0, math.min(last, segment.first + lines.floor()));
-        return (line, (segment.first + lines - line).clamp(0.0, 1.0));
+        if (_rows.length == 0) return (0, 0);
+        final at = first + (contentY - top) / _lineHeight;
+        final row = _rows.rowAt(at).clamp(0, _rows.length - 1);
+        final fraction = (at - _rows.top(row)) / _rows.height(row);
+        return (row, fraction.clamp(0.0, 1.0));
       }
       top += height;
       if (contentY < top + _insetHeight(segment)) {
@@ -410,50 +813,94 @@ class CodeViewState extends State<CodeView>
     return (0, 0);
   }
 
+  /// The side that a place is on: 0 for the old lines when there are two.
+  int _columnAt(Offset local) => _isSideBySide && local.dx > _splitX ? 1 : 0;
+
+  double _leftOfColumn(int column) =>
+      column * (_columnWidths.first + CodeMetrics.columnGap);
+
+  /// The edges of the selected lines on screen, which can cut off their text.
+  (double, double) get _selectedColumn => !_isSideBySide
+      ? (0, _viewport.width)
+      : selection.column == 0
+      ? (0, _splitX)
+      : (_splitX, _viewport.width);
+
   @visibleForTesting
-  CodePosition positionAt(Offset local) =>
-      _find(local, (text, point) => text.getPositionForOffset(point).offset);
+  CodePosition positionAt(Offset local) => _find(
+    local,
+    selection.column,
+    (text, point) => text.getPositionForOffset(point).offset,
+    (line, offset) => line.toSource(offset),
+  );
 
   /// The start of the character at a place, rather than the closest gap
   /// between two characters.
-  CodePosition _characterAt(Offset local) => _find(
+  CodePosition _characterAt(Offset local, int column) => _find(
     local,
+    column,
     (text, point) =>
         text
             .getClosestGlyphForOffset(point)
             ?.graphemeClusterCodeUnitRange
             .start ??
         0,
+    (line, offset) => line.characterAt(offset),
   );
 
   CodePosition _find(
     Offset local,
+    int column,
     int Function(TextPainter text, Offset point) offsetIn,
+    int Function(CodeLine line, int offset) toSource,
   ) {
-    final (index, _) = _lineAt(_y + local.dy);
-    final line = widget.lines[index];
-    final x = (_x + local.dx) / _zoom - _metrics!.gutterWidth;
-    final offset = offsetIn(
-      _cache.text(line),
-      Offset(x, _metrics!.lineHeight / 2),
+    final (row, fraction) = _lineAt(_y + local.dy);
+    final line = _rows.columns[column][row];
+    if (line == null) return CodePosition(row, 0);
+    final part = partOf(
+      line,
+      (fraction * _rows.height(row)).floor().clamp(
+        0,
+        _rows.partsOf(line).length - 1,
+      ),
+      _rows,
+      _cache,
     );
-    return CodePosition(index, line.toSource(offset));
+    final x =
+        (_xOf(column) + local.dx) / _zoom -
+        _leftOfColumn(column) -
+        _metrics!.gutterWidth;
+    final offset = offsetIn(part.text, Offset(x, _metrics!.lineHeight / 2));
+    return CodePosition(row, toSource(line, part.from + offset));
   }
 
-  /// The bottom of the caret at [position], relative to the viewport.
+  /// The bottom of the caret at [position], relative to the viewport. Where a
+  /// line wraps, [atEnd] places it after the text rather than on the next line.
   @visibleForTesting
-  Offset caretAt(CodePosition position) {
-    final line = widget.lines[position.line];
-    final x = _cache
-        .text(line)
-        .getOffsetForCaret(
-          TextPosition(offset: line.toDisplay(position.offset)),
-          Rect.zero,
-        )
-        .dx;
+  Offset caretAt(CodePosition position, {bool atEnd = false}) {
+    final column = selection.column;
+    final line = _rows.columns[column][position.line];
+    var x = 0.0, index = 0;
+    if (line != null) {
+      final offset = line.toDisplay(position.offset);
+      index = math.max(
+        0,
+        _rows
+            .partsOf(line)
+            .lastIndexWhere((from) => atEnd ? from < offset : from <= offset),
+      );
+      final part = partOf(line, index, _rows, _cache);
+      x = part.text
+          .getOffsetForCaret(
+            TextPosition(offset: offset - part.from),
+            Rect.zero,
+          )
+          .dx;
+    }
     return Offset(
-      (_metrics!.gutterWidth + x) * _zoom - _x,
-      _topOfLine(position.line) + _lineHeight - _y,
+      (_leftOfColumn(column) + _metrics!.gutterWidth + x) * _zoom -
+          _xOf(column),
+      _topOfRow(position.line) + (index + 1) * _lineHeight - _y,
     );
   }
 
@@ -461,7 +908,7 @@ class CodeViewState extends State<CodeView>
 
   void _onPointerDown(PointerDownEvent event) {
     _pointers[event.pointer] = event.localPosition;
-    if (_pointers.length == 2) _startPinch();
+    if (_pointers.length == 2 && _rows.length > 0) _startPinch();
   }
 
   void _onPointerMove(PointerMoveEvent event) {
@@ -478,7 +925,7 @@ class CodeViewState extends State<CodeView>
     if (_pointers.remove(event.pointer) == null) return;
     final pinch = _pinch;
     // Other fingers may now be the ones that are measured.
-    if (_pointers.length >= 2) _startPinch();
+    if (_pointers.length >= 2 && pinch != null) _startPinch();
     if (pinch != null && _pointers.length < 2) {
       _pinch = null;
       if ((_zoom - 1).abs() < 0.04) {
@@ -499,6 +946,10 @@ class CodeViewState extends State<CodeView>
     _pinching = true;
     _stopDrag();
     _hideMenu();
+    _measurePinch();
+  }
+
+  void _measurePinch() {
     final (distance, focus) = _fingers();
     _focus = focus;
     _pinch = (
@@ -516,11 +967,13 @@ class CodeViewState extends State<CodeView>
   _Anchor _anchorAt(Offset local) {
     final y = _y + local.dy;
     final (line, fraction) = _lineAt(y);
+    final column = _columnAt(local);
     return (
+      column: column,
       line: line,
       fraction: fraction,
-      outside: y - _topOfLine(line) - fraction * _lineHeight,
-      x: (_x + local.dx) / _zoom,
+      outside: y - _topOfRow(line) - fraction * _heightOfRow(line),
+      x: (_xOf(column) + local.dx) / _zoom - _leftOfColumn(column),
     );
   }
 
@@ -528,22 +981,29 @@ class CodeViewState extends State<CodeView>
   void _setZoom(double value, _Anchor anchor, Offset focus) {
     final zoom = value.clamp(CodeView.minZoom, CodeView.maxZoom);
     final resized = zoom != _zoom;
-    setState(() => _zoom = zoom);
-    final width = math.max(_contentWidth * _zoom, _viewport.width);
+    final growth = zoom / _zoom;
+    setState(() {
+      _zoom = zoom;
+      _updateRows();
+    });
     // New offsets are only valid at the new size, so they are set without
     // notifying. The rebuild requested above draws everything at both. At the
     // same size, as at the zoom limits, nothing would be drawn again.
     void move(ScrollController scroll, double offset) =>
         resized ? scroll.position.correctPixels(offset) : scroll.jumpTo(offset);
     final anchorY =
-        _topOfLine(anchor.line) +
-        anchor.fraction * _lineHeight +
+        _topOfRow(anchor.line) +
+        anchor.fraction * _heightOfRow(anchor.line) +
         anchor.outside;
     move(_scrollY, (anchorY - focus.dy).clamp(0.0, _maxY));
-    move(
-      _scrollX,
-      (anchor.x * _zoom - focus.dx).clamp(0.0, width - _viewport.width),
-    );
+    for (final (column, width) in _columnWidths.indexed) {
+      // The other side keeps what is at its left edge.
+      final x = column == anchor.column
+          ? (anchor.x + _leftOfColumn(column)) * _zoom - focus.dx
+          : _xOf(column) * growth;
+      final maxX = (_contentOf(column) - width) * _zoom;
+      move(_scrollOf(column), x.clamp(0.0, math.max(0, maxX)));
+    }
     widget.controller?._update(zoom: zoom);
     _updateAfterLayout();
   }
@@ -552,7 +1012,7 @@ class CodeViewState extends State<CodeView>
     if (_zoom == 1) return;
     final change = _isScrolling ? _currentChange : null;
     // Stops any movement, because it aims at a place at the old zoom.
-    for (final scroll in [_scrollX, _scrollY]) {
+    for (final scroll in [..._sidewaysScrolls, _scrollY]) {
       scroll.jumpTo(scroll.offset);
     }
     final centre = _viewport.center(Offset.zero);
@@ -563,23 +1023,47 @@ class CodeViewState extends State<CodeView>
     // An arrow was still on its way to a change.
     if (change != null) {
       _scrollY.position.correctPixels(_offsetOfChange(change));
-      _scrollX.position.correctPixels(0);
+      for (final scroll in _sidewaysScrolls) {
+        scroll.position.correctPixels(0);
+      }
     }
   }
 
   static const _bottomPadding = 80.0;
 
+  /// The width at 100% zoom of the code in a column. It is more than the width
+  /// of the column when that has to scroll sideways.
+  double _contentOf(int column) => _isSideBySide
+      // Lines wrap at the width of the wider side.
+      ? math.min(_contentWidths[column], _columnWidths.reduce(math.max))
+      : _contentWidths[column];
+
+  /// The width of everything that scrolls sideways as one.
+  double get _fullWidth => _isSideBySide
+      ? _viewport.width
+      : math.max(_contentOf(0) * _zoom, _viewport.width);
+
   // --- Selecting
 
   void _startWordSelection(LongPressStartDetails details) {
     if (_pinching || widget.lines.isEmpty) return;
+    if (_isOnGrip(details.localPosition)) {
+      HapticFeedback.selectionClick();
+      setState(() => _heldGrip = details.localPosition.dx - _splitX);
+      return;
+    }
     // A press on a comment is not meant for the code above it.
     if (_anchorAt(details.localPosition).outside.abs() > 1) return;
     HapticFeedback.selectionClick();
-    final (start, end) = selection.wordAt(_characterAt(details.localPosition));
-    selection.select(start, end);
+    // The selection stays on the side where it starts.
+    final column = _columnAt(details.localPosition);
+    final (start, end) = selection.wordAt(
+      _characterAt(details.localPosition, column),
+      column: column,
+    );
+    selection.select(start, end, column: column);
     _beginDrag(details.localPosition, (point) {
-      final position = _characterAt(point);
+      final position = _characterAt(point, column);
       // Grow by whole words, and always keep the first word selected.
       final (wordStart, wordEnd) = selection.wordAt(position);
       if (position.compareTo(start) < 0) {
@@ -611,6 +1095,12 @@ class CodeViewState extends State<CodeView>
     }
   }
 
+  void _endLongPress() {
+    if (_heldGrip == null) return _endDrag();
+    setState(() => _heldGrip = null);
+    _endSplitDrag();
+  }
+
   void _endDrag() {
     if (_onDragTo == null) return;
     _stopDrag();
@@ -626,7 +1116,9 @@ class CodeViewState extends State<CodeView>
   /// Scrolling speed in pixels per second when a drag is close to an edge.
   Offset _edgeSpeed(Offset point) {
     double speed(double at, double end, double lowest, double highest) {
-      const zone = 48.0, fastest = 1400.0;
+      const fastest = 1400.0;
+      // Leaves some room between the edges of a narrow side.
+      final zone = math.min(48.0, end / 3);
       // A drag that began near the edge must first move towards it.
       const least = 16.0;
       final before = zone - at, after = at - (end - zone);
@@ -641,12 +1133,19 @@ class CodeViewState extends State<CodeView>
 
     final size = _viewport, bounds = _dragBounds;
     final vertical = speed(point.dy, size.height, bounds.top, bounds.bottom);
+    final (left, right) = _selectedColumn;
     final horizontal =
-        speed(point.dx, size.width, bounds.left, bounds.right) / 2;
+        speed(
+          point.dx - left,
+          right - left,
+          bounds.left - left,
+          bounds.right - left,
+        ) /
+        2;
     bool canMove(ScrollController c, double v) =>
         v < 0 ? c.offset > 0 : v > 0 && c.offset < c.position.maxScrollExtent;
     return Offset(
-      canMove(_scrollX, horizontal) ? horizontal : 0,
+      canMove(_scrollOf(selection.column), horizontal) ? horizontal : 0,
       canMove(_scrollY, vertical) ? vertical : 0,
     );
   }
@@ -662,23 +1161,25 @@ class CodeViewState extends State<CodeView>
       c.jumpTo((c.offset + by).clamp(0.0, c.position.maxScrollExtent));
     }
 
-    move(_scrollX, step.dx);
+    move(_scrollOf(selection.column), step.dx);
     move(_scrollY, step.dy);
     _onDragTo?.call(point);
   }
 
   // --- Selection menu
 
-  bool get _isScrolling =>
-      _scrollX.position.isScrollingNotifier.value ||
-      _scrollY.position.isScrollingNotifier.value;
+  bool get _isScrolling => [
+    ..._sidewaysScrolls,
+    _scrollY,
+  ].any((scroll) => scroll.position.isScrollingNotifier.value);
 
   /// Shows the menu if part of the selection is on screen and at rest.
   void _showMenu() {
     if (selection.isEmpty || _onDragTo != null) return;
-    if (_pinching || _seeking || _isScrolling) return;
+    if (_pinching || _draggingControl || _isScrolling) return;
     final top = caretAt(selection.start).dy - _lineHeight;
-    if (top < _viewport.height && caretAt(selection.end).dy > 0) _menu.show();
+    final bottom = caretAt(selection.end, atEnd: true).dy;
+    if (top < _viewport.height && bottom > 0) _menu.show();
   }
 
   bool _onScrollEnd(ScrollEndNotification notification) {
@@ -689,9 +1190,9 @@ class CodeViewState extends State<CodeView>
 
   /// Runs when the code may have stopped moving.
   void _onRest() {
-    if (_pinching || _seeking || _isScrolling) return;
+    if (_pinching || _draggingControl || _isScrolling) return;
     if (_currentChange case final change?) {
-      final top = _topOfLine(_changes[change].$1) - _y;
+      final top = _topOfRow(_changes[change].$1) - _y;
       if (top < 0 || top > _viewport.height) {
         // The reader has moved on, so the arrows start from the screen again.
         _currentChange = null;
@@ -716,12 +1217,20 @@ class CodeViewState extends State<CodeView>
     await Clipboard.setData(ClipboardData(text: text));
   }
 
+  /// Opens the share sheet of the phone.
+  Future<void> _share() async {
+    final text = selection.text;
+    selection.clear();
+    await SystemChannels.platform.invokeMethod<void>('Share.invoke', text);
+  }
+
   Widget _buildMenu(BuildContext context) {
     final area = _area.currentContext?.findRenderObject() as RenderBox?;
     if (selection.isEmpty || area == null) return const SizedBox.shrink();
     double clampY(double y) => y.clamp(0.0, area.size.height);
-    final start = caretAt(selection.start), end = caretAt(selection.end);
-    final oneLine = selection.start.line == selection.end.line;
+    final start = caretAt(selection.start);
+    final end = caretAt(selection.end, atEnd: true);
+    final oneLine = start.dy == end.dy;
     final x = (oneLine ? (start.dx + end.dx) / 2 : area.size.width / 2).clamp(
       0.0,
       area.size.width,
@@ -756,6 +1265,10 @@ class CodeViewState extends State<CodeView>
               onComment(first, last);
             },
           ),
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.share,
+          onPressed: _share,
+        ),
       ],
     );
   }
@@ -772,8 +1285,29 @@ class CodeViewState extends State<CodeView>
             math.max(0, constraints.maxWidth - ChangeTrack.width),
             constraints.maxHeight,
           );
-          if (viewport != _viewport) _updateAfterLayout();
-          _viewport = viewport;
+          if (viewport != _viewport) {
+            final place = _startPlace;
+            _startPlace = null;
+            void resize() {
+              _viewport = viewport;
+              _updateRows();
+            }
+
+            // Only side by side wraps, so only there lines move.
+            if (_isSideBySide && viewport.width != _viewport.width) {
+              _keepingPlace(resize);
+            } else {
+              resize();
+            }
+            _updateAfterLayout();
+            if (place != null) {
+              _scrollY.start = _offsetOfPlace(place);
+              _afterFrame(() {
+                final offset = _offsetOfPlace(place);
+                if ((offset - _y).abs() > 1) _scrollY.jumpTo(offset);
+              });
+            }
+          }
           return Stack(
             // Fills the viewer even while the handles are hidden.
             fit: StackFit.expand,
@@ -796,13 +1330,26 @@ class CodeViewState extends State<CodeView>
                 right: 0,
                 width: ChangeTrack.touchWidth,
                 child: ChangeTrack(
-                  scroll: _scrollY,
+                  moved: Listenable.merge([_scrollY, _layoutChanged]),
                   marks: _trackMarks,
                   window: _trackWindow,
                   onSeek: _seek,
-                  onSeekEnd: _endSeek,
+                  onSeekEnd: _endControlDrag,
                 ),
               ),
+              if (_isSideBySide)
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  left: _splitX - _Separator.touchWidth / 2,
+                  width: _Separator.touchWidth,
+                  child: _Separator(
+                    x: _splitX,
+                    isHeld: _heldGrip != null,
+                    onDrag: _dragSplitTo,
+                    onDragEnd: _endSplitDrag,
+                  ),
+                ),
               _SelectionHandle(view: this, isA: true),
               _SelectionHandle(view: this, isA: false),
             ],
@@ -830,64 +1377,63 @@ class CodeViewState extends State<CodeView>
             if (!_pinching) selection.clear();
           },
           onLongPressStart: _startWordSelection,
-          onLongPressMoveUpdate: (details) => _dragTo(details.localPosition),
-          onLongPressEnd: (_) => _endDrag(),
-          onLongPressCancel: _endDrag,
+          onLongPressMoveUpdate: (details) {
+            final held = _heldGrip, point = details.localPosition;
+            held == null ? _dragTo(point) : _dragSplitTo(point.dx - held);
+          },
+          onLongPressEnd: (_) => _endLongPress(),
+          onLongPressCancel: _endLongPress,
           child: ColoredBox(
             color: AppColors.surface,
-            child: RawScrollbar(
-              controller: _scrollX,
-              // Always there when lines are wider than the screen.
-              thumbVisibility: true,
-              interactive: false,
-              thumbColor: AppColors.ink.withAlpha(0x80),
-              radius: const Radius.circular(2),
-              thickness: 4,
-              crossAxisMargin: 2,
-              mainAxisMargin: 2,
-              child: SingleChildScrollView(
-                controller: _scrollX,
-                scrollDirection: Axis.horizontal,
-                physics: _physics,
-                child: SizedBox(
-                  width: math.max(_contentWidth * _zoom, viewportWidth),
-                  child: ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(
-                      context,
-                    ).copyWith(scrollbars: false),
-                    child: CustomScrollView(
-                      controller: _scrollY,
-                      physics: _physics,
-                      slivers: [
-                        SliverPadding(
-                          padding: EdgeInsets.only(top: widget.topInset),
-                        ),
-                        for (final segment in _segments) ...[
-                          SliverFixedExtentList.builder(
-                            itemExtent: _lineHeight,
-                            itemCount: segment.count,
-                            addAutomaticKeepAlives: false,
-                            itemBuilder: (_, i) =>
-                                _buildLine(segment.first + i),
+            child: _withSideScrolls(
+              _SidewaysScrollbar(
+                controller: widget.controller,
+                bottomInset: widget.bottomInset,
+                scroll: _scrollX,
+                child: SingleChildScrollView(
+                  controller: _scrollX,
+                  scrollDirection: Axis.horizontal,
+                  physics: _physics,
+                  child: SizedBox(
+                    width: _fullWidth,
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(
+                        context,
+                      ).copyWith(scrollbars: false),
+                      child: CustomScrollView(
+                        controller: _scrollY,
+                        physics: _physics,
+                        slivers: [
+                          SliverPadding(
+                            padding: EdgeInsets.only(top: widget.topInset),
                           ),
-                          if (segment.inset != null)
-                            SliverToBoxAdapter(
-                              key: ValueKey(segment.last),
-                              child: _ReportHeight(
-                                onHeight: (h) =>
-                                    _onInsetHeight(segment.last, h),
-                                child: _StickyLeft(
-                                  scroll: _scrollX,
-                                  width: viewportWidth,
-                                  child: segment.inset!,
+                          for (final segment in _segments) ...[
+                            SliverRows(
+                              rows: _rows,
+                              first: segment.first,
+                              count: segment.count,
+                              lineHeight: _lineHeight,
+                              rowBuilder: (_, row) => _buildRow(row),
+                            ),
+                            if (segment.inset != null)
+                              SliverToBoxAdapter(
+                                key: ValueKey(segment.last),
+                                child: _ReportHeight(
+                                  onHeight: (h) =>
+                                      _onInsetHeight(segment.last, h),
+                                  child: _StickyLeft(
+                                    scroll: _scrollX,
+                                    width: viewportWidth,
+                                    child: segment.inset!,
+                                  ),
                                 ),
                               ),
-                            ),
+                          ],
+                          const SliverPadding(
+                            padding: EdgeInsets.only(bottom: _bottomPadding),
+                          ),
                         ],
-                        const SliverPadding(
-                          padding: EdgeInsets.only(bottom: _bottomPadding),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -899,33 +1445,115 @@ class CodeViewState extends State<CodeView>
     );
   }
 
+  /// Puts an empty area over each side that scrolls sideways when it has to.
+  /// The rows are drawn at its place. Other touches reach the code below.
+  Widget _withSideScrolls(Widget code) {
+    if (!_isSideBySide) return code;
+    final widths = _columnWidths;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        code,
+        for (final (column, scroll) in _sideScrolls.indexed)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            left: _leftOfColumn(column) * _zoom,
+            width: widths[column] * _zoom,
+            child: _SharedTouch(
+              child: ExcludeSemantics(
+                child: _SidewaysScrollbar(
+                  controller: widget.controller,
+                  bottomInset: widget.bottomInset,
+                  scroll: scroll,
+                  child: SingleChildScrollView(
+                    controller: scroll,
+                    scrollDirection: Axis.horizontal,
+                    physics: _physics,
+                    child: SizedBox(
+                      width:
+                          math.max(_contentOf(column), widths[column]) * _zoom,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   void _onInsetHeight(int line, double height) {
     if (_insetHeights[line] == height) return;
     _insetHeights[line] = height;
+    _insetTotals = null;
     _updateAfterLayout();
   }
 
-  Widget _buildLine(int index) {
-    final line = widget.lines[index];
-    return Semantics(
-      label: line.text,
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: CodeLinePainter(
-          index: index,
-          line: line,
-          zoom: _zoom,
-          cache: _cache,
-          selection: selection,
-        ),
-      ),
-    );
+  bool _isFlashed(int row) {
+    final rows = _flashed;
+    return rows != null && row >= rows.$1 && row <= rows.$2;
   }
+
+  Widget _buildRow(int row) => Semantics(
+    // Unchanged lines are the same on both sides.
+    label: {
+      for (final lines in _rows.columns)
+        if (lines[row] case final line?)
+          switch (line.kind) {
+            LineKind.context => line.text,
+            LineKind.added => 'Added: ${line.text}',
+            LineKind.removed => 'Removed: ${line.text}',
+          },
+    }.join('\n'),
+    child: CustomPaint(
+      size: Size.infinite,
+      painter: CodeRowPainter(
+        index: row,
+        rows: _rows,
+        zoom: _zoom,
+        cache: _cache,
+        selection: selection,
+        tintChanges: widget.tintChanges,
+        split: _split,
+        sideScrolls: _isSideBySide ? _sideScrolls : const [],
+        flash: _isFlashed(row) ? _flash : null,
+      ),
+    ),
+  );
 }
 
 /// A spot in the code, independent of zoom. `outside` is how many pixels it is
-/// below the line, inside a comment for example, or above the first line.
-typedef _Anchor = ({int line, double fraction, double outside, double x});
+/// below the line, inside a comment for example, or above the first line. `x`
+/// counts from the left edge of the column.
+typedef _Anchor = ({
+  int column,
+  int line,
+  double fraction,
+  double outside,
+  double x,
+});
+
+/// What is at the top of the view, to find it again among other lines: the
+/// number of the removed line that is there, if it is one, and of the first line
+/// from there on that is in the changed file. `fraction` is how far down its row
+/// the top is, `outside` is how many pixels it is below that row, inside a
+/// comment for example, and `distance` leads to the line in the changed file.
+typedef _Place = ({
+  int? removed,
+  int? now,
+  double fraction,
+  double outside,
+  double distance,
+});
+
+/// Can start at an offset that is known only when it is first laid out.
+class _StartingScrollController extends ScrollController {
+  double start = 0;
+
+  @override
+  double get initialScrollOffset => start;
+}
 
 class _Signal extends ChangeNotifier {
   void notify() => notifyListeners();
@@ -951,6 +1579,42 @@ class _PinchAwarePhysics extends ScrollPhysics {
     double velocity,
   ) =>
       isPinching() ? null : super.createBallisticSimulation(position, velocity);
+}
+
+/// Always there when lines are wider than the screen. Stays above the bar at
+/// the bottom.
+class _SidewaysScrollbar extends StatelessWidget {
+  const _SidewaysScrollbar({
+    required this.controller,
+    required this.bottomInset,
+    required this.scroll,
+    required this.child,
+  });
+
+  final CodeViewController? controller;
+  final double bottomInset;
+  final ScrollController scroll;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([controller]),
+    child: child,
+    builder: (_, child) => RawScrollbar(
+      controller: scroll,
+      thumbVisibility: true,
+      interactive: false,
+      thumbColor: AppColors.ink.withAlpha(0x80),
+      radius: const Radius.circular(2),
+      thickness: 4,
+      crossAxisMargin: 2,
+      mainAxisMargin: 2,
+      padding: EdgeInsets.only(
+        bottom: controller?.toolbarVisible ?? false ? bottomInset : 0,
+      ),
+      child: child!,
+    ),
+  );
 }
 
 /// Tells the viewer how tall a widget between lines is.
@@ -980,6 +1644,24 @@ class _RenderReportHeight extends RenderProxyBox {
   }
 }
 
+/// Receives touches together with what lies below it.
+class _SharedTouch extends SingleChildRenderObjectWidget {
+  const _SharedTouch({super.child});
+
+  @override
+  _RenderSharedTouch createRenderObject(BuildContext context) =>
+      _RenderSharedTouch();
+}
+
+class _RenderSharedTouch extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    super.hitTest(result, position: position);
+    // Lets the search for what was touched go on.
+    return false;
+  }
+}
+
 /// Keeps a widget in view while the code scrolls sideways.
 class _StickyLeft extends StatelessWidget {
   const _StickyLeft({
@@ -1002,6 +1684,73 @@ class _StickyLeft extends StatelessWidget {
     child: Align(
       alignment: Alignment.topLeft,
       child: SizedBox(width: width, child: child),
+    ),
+  );
+}
+
+/// Moves the border between the old and the new lines when dragged sideways.
+/// Other touches still reach the code.
+class _Separator extends StatefulWidget {
+  const _Separator({
+    required this.x,
+    required this.isHeld,
+    required this.onDrag,
+    required this.onDragEnd,
+  });
+
+  static const touchWidth = 48.0;
+  static const gripHeight = 44.0;
+
+  final double x;
+
+  /// Whether a finger moves it after holding it, rather than by a plain drag.
+  final bool isHeld;
+
+  /// Called with the new [x].
+  final ValueChanged<double> onDrag;
+  final VoidCallback onDragEnd;
+
+  @override
+  State<_Separator> createState() => _SeparatorState();
+}
+
+class _SeparatorState extends State<_Separator> {
+  /// How far the finger is from the separator. Null when it is not dragged.
+  double? _grip;
+
+  void _end() {
+    if (_grip == null) return;
+    setState(() => _grip = null);
+    widget.onDragEnd();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.translucent,
+    excludeFromSemantics: true,
+    // Follows the finger from where it went down.
+    dragStartBehavior: DragStartBehavior.down,
+    onHorizontalDragStart: (details) =>
+        setState(() => _grip = details.globalPosition.dx - widget.x),
+    onHorizontalDragUpdate: (details) =>
+        widget.onDrag(details.globalPosition.dx - _grip!),
+    onHorizontalDragEnd: (_) => _end(),
+    onHorizontalDragCancel: _end,
+    // Shows where to drag, and leaves other touches to the code as well.
+    child: IgnorePointer(
+      child: Center(
+        child: Container(
+          width: 10,
+          height: _Separator.gripHeight,
+          decoration: BoxDecoration(
+            color: _grip == null && !widget.isHeld
+                ? AppColors.outline
+                : AppColors.ink,
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(color: AppColors.surface, width: 1.5),
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -1064,13 +1813,13 @@ class _SelectionHandleState extends State<_SelectionHandle> {
         if (selection.isEmpty) return const SizedBox.shrink();
         final mine = widget.isA ? selection.a! : selection.b!;
         final isStart = mine == selection.start;
-        final caret = view.caretAt(mine);
-        final size = view._viewport;
+        final caret = view.caretAt(mine, atEnd: !isStart);
+        final (left, right) = view._selectedColumn;
         final visible =
-            caret.dx >= -1 &&
-            caret.dx <= size.width + 1 &&
+            caret.dx >= left - 1 &&
+            caret.dx <= right + 1 &&
             caret.dy >= 0 &&
-            caret.dy <= size.height + 1;
+            caret.dy <= view._viewport.height + 1;
         final type = isStart
             ? TextSelectionHandleType.left
             : TextSelectionHandleType.right;

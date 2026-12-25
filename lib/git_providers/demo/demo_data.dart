@@ -1,4 +1,6 @@
 import '../../core/models.dart';
+import 'demo_code.dart';
+import 'demo_files.dart';
 
 const demoWorkspace = 'acme-pay';
 
@@ -11,7 +13,7 @@ class DemoPullRequest {
   });
 
   final PullRequest pullRequest;
-  final List<ChangedFile> files;
+  final List<DemoFile> files;
   final List<BuildResult> builds;
   final bool hasConflicts;
 }
@@ -74,15 +76,7 @@ Webhook deliveries that fail with a 5xx or a timeout are now retried up to 5 tim
 - 4xx responses are not retried
 - Attempts are stored for the audit log''',
       ),
-      files: [
-        _file('docs/webhooks.md', 5, 0),
-        _file('src/config/webhooks.ts', 6, 2),
-        _file('src/webhooks/backoff.ts', 22, 0, FileChange.added, 1),
-        _file('src/webhooks/deliver.ts', 15, 3, FileChange.modified, 3),
-        _file('src/webhooks/legacyRetry.ts', 0, 3, FileChange.deleted),
-        _file('src/webhooks/types.ts', 4, 1),
-        _file('test/webhooks/deliver.test.ts', 34, 14, FileChange.modified, 1),
-      ],
+      files: webhookFiles,
     ),
     DemoPullRequest(
       pullRequest: pullRequest(
@@ -118,10 +112,15 @@ const byRate = groupBy(lines, (line) => line.vatRate);
 ![Invoice with two VAT rates](https://example.com/invoice.png)''',
       ),
       files: [
-        _file('src/invoice/InvoicePage.tsx', 88, 41, FileChange.modified, 2),
-        _file('src/invoice/VatBreakdown.tsx', 74, 0, FileChange.added),
-        _file('src/invoice/vat.ts', 31, 20),
-        _file('src/pdf/InvoicePdf.tsx', 21, 0),
+        generatedFile('src/invoice/InvoicePage.tsx', 88, 41, comments: 2),
+        generatedFile(
+          'src/invoice/VatBreakdown.tsx',
+          74,
+          0,
+          change: FileChange.added,
+        ),
+        generatedFile('src/invoice/vat.ts', 31, 20),
+        generatedFile('src/pdf/InvoicePdf.tsx', 21, 0),
       ],
       builds: const [
         BuildResult('Build #841', BuildState.passed),
@@ -139,9 +138,10 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         reviewers: const [Reviewer(_me), Reviewer(_rasa)],
       ),
       files: [
-        _file('package.json', 1, 1),
-        _file('package-lock.json', 30, 34),
-        _file('src/db/pool.ts', 7, 5),
+        generatedFile('package.json', 1, 1),
+        generatedFile('package-lock.json', 30, 34, length: 1200),
+        // Windows line breaks.
+        generatedFile('src/db/pool.ts', 7, 5, lineBreak: '\r'),
       ],
       builds: const [
         BuildResult('Build #655', BuildState.failed),
@@ -162,8 +162,14 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         description: 'Uses the *mod 97* check. No request to the bank.',
       ),
       files: [
-        _file('src/payouts/iban.ts', 40, 0, FileChange.added, 3),
-        _file('src/payouts/save.ts', 12, 8),
+        generatedFile(
+          'src/payouts/iban.ts',
+          40,
+          0,
+          change: FileChange.added,
+          comments: 3,
+        ),
+        generatedFile('src/payouts/save.ts', 12, 8),
       ],
     ),
     DemoPullRequest(
@@ -179,8 +185,8 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         description: 'Prevents entries from being added while a month closes.',
       ),
       files: [
-        _file('src/close/lock.ts', 61, 4, FileChange.modified, 6),
-        _file('src/close/month.ts', 12, 15),
+        generatedFile('src/close/lock.ts', 61, 4, comments: 6, length: 5000),
+        generatedFile('src/close/month.ts', 12, 15),
       ],
     ),
     DemoPullRequest(
@@ -194,7 +200,7 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         reviewers: const [Reviewer(_me, _approved)],
         comments: 1,
       ),
-      files: [_file('src/filters.ts', 58, 4, FileChange.modified, 1)],
+      files: [generatedFile('src/filters.ts', 58, 4, comments: 1)],
     ),
     DemoPullRequest(
       pullRequest: pullRequest(
@@ -212,8 +218,14 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         description: 'Cuts requests to the rates service by about 95%.',
       ),
       files: [
-        _file('src/rates/cache.ts', 41, 0, FileChange.added, 4),
-        _file('src/rates/client.ts', 6, 12),
+        generatedFile(
+          'src/rates/cache.ts',
+          41,
+          0,
+          change: FileChange.added,
+          comments: 4,
+        ),
+        generatedFile('src/rates/client.ts', 6, 12),
       ],
     ),
     DemoPullRequest(
@@ -228,8 +240,8 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         comments: 1,
       ),
       files: [
-        _file('src/export/csv.ts', 0, 342, FileChange.deleted),
-        _file('src/export/index.ts', 4, 48, FileChange.modified, 1),
+        generatedFile('src/export/csv.ts', 0, 342, change: FileChange.deleted),
+        generatedFile('src/export/index.ts', 4, 48, comments: 1),
       ],
     ),
     DemoPullRequest(
@@ -244,9 +256,19 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         comments: 11,
       ),
       files: [
-        _file('src/settings/Page.tsx', 40, 255, FileChange.modified, 11),
-        _file('src/settings/Profile.tsx', 131, 0, FileChange.added),
-        _file('src/settings/Security.tsx', 130, 0, FileChange.added),
+        generatedFile('src/settings/Page.tsx', 40, 255, comments: 11),
+        generatedFile(
+          'src/settings/Profile.tsx',
+          131,
+          0,
+          change: FileChange.added,
+        ),
+        generatedFile(
+          'src/settings/Security.tsx',
+          130,
+          0,
+          change: FileChange.added,
+        ),
       ],
     ),
     DemoPullRequest(
@@ -264,23 +286,34 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         comments: 100,
       ),
       files: [
-        _file('assets/icons/arrow.svg', 3, 3),
-        _binary('assets/images/logo.png', FileChange.modified),
-        _binary('assets/images/old-banner.png', FileChange.deleted),
-        _renamed('assets/icons/bin.svg', 'assets/icons/trash.svg', 0, 0),
-        _renamed('src/icons/old/Icon.tsx', 'src/icons/Icon.tsx', 12, 4),
-        _file(
+        generatedFile('assets/icons/arrow.svg', 3, 3),
+        binaryFile('assets/images/logo.png', FileChange.modified),
+        binaryFile('assets/images/old-banner.png', FileChange.deleted),
+        generatedFile(
+          'assets/icons/trash.svg',
+          0,
+          0,
+          change: FileChange.renamed,
+          oldPath: 'assets/icons/bin.svg',
+        ),
+        generatedFile(
+          'src/icons/Icon.tsx',
+          12,
+          4,
+          change: FileChange.renamed,
+          oldPath: 'src/icons/old/Icon.tsx',
+        ),
+        generatedFile(
           'src/a/very/deeply/nested/folder/that/keeps/going/for/a/while/'
           'a-file-name-that-is-far-too-long-for-the-screen-of-a-phone.ts',
           10400,
           9800,
-          FileChange.modified,
-          100,
+          comments: 100,
         ),
-        _file('src/i18n/配信.json', 5, 0),
-        _file('LICENSE', 1, 1),
+        translationFile,
+        licenseFile,
         for (var i = 1; i <= 300; i++)
-          _file('src/icons/generated/Icon$i.tsx', i % 7 + 1, i % 3),
+          generatedFile('src/icons/generated/Icon$i.tsx', i % 7 + 1, i % 3),
       ],
       builds: const [],
       hasConflicts: true,
@@ -299,33 +332,3 @@ const byRate = groupBy(lines, (line) => line.vatRate);
     ),
   ];
 }
-
-ChangedFile _file(
-  String path,
-  int added,
-  int removed, [
-  FileChange change = FileChange.modified,
-  int comments = 0,
-]) => ChangedFile(
-  path: path,
-  change: change,
-  fingerprint: '$path+$added-$removed',
-  lines: (added: added, removed: removed),
-  commentCount: comments,
-);
-
-ChangedFile _renamed(String from, String to, int added, int removed) =>
-    ChangedFile(
-      path: to,
-      oldPath: from,
-      change: FileChange.renamed,
-      fingerprint: '$from>$to+$added-$removed',
-      lines: (added: added, removed: removed),
-    );
-
-ChangedFile _binary(String path, FileChange change) => ChangedFile(
-  path: path,
-  change: change,
-  fingerprint: '$path binary',
-  isBinary: true,
-);

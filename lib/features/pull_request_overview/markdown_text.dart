@@ -21,6 +21,7 @@ class MarkdownText extends StatelessWidget {
     return MarkdownBody(
       data: source,
       blockSyntaxes: const [_HtmlAsText()],
+      inlineSyntaxes: [_HiddenComment()],
       onTapLink: (_, href, _) => unawaited(_open(context, href)),
       // Images on Bitbucket need the user's sign-in, so only their description
       // is shown.
@@ -94,13 +95,27 @@ class MarkdownText extends StatelessWidget {
 class _HtmlAsText extends md.HtmlBlockSyntax {
   const _HtmlAsText();
 
-  static final _comment = RegExp('<!--.*?-->', dotAll: true);
-
   @override
   md.Node parse(md.BlockParser parser) {
     final html = [
       for (final line in parseChildLines(parser)) line.content,
-    ].join('\n').replaceAll(_comment, '').trim();
-    return html.isEmpty ? md.Text('') : md.Element.text('p', html);
+    ].join('\n').replaceAll(RegExp(_comment), '').trim();
+    if (html.isEmpty) return md.Text('');
+    return md.Element('p', [
+      for (final (index, line) in html.split('\n').indexed) ...[
+        if (index > 0) md.Element.empty('br'),
+        md.Text(line),
+      ],
+    ]);
   }
+}
+
+const _comment = r'<!--[\s\S]*?-->';
+
+/// Leaves out comments in the middle of a text.
+class _HiddenComment extends md.InlineSyntax {
+  _HiddenComment() : super(_comment);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) => true;
 }

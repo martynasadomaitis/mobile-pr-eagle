@@ -1,6 +1,10 @@
-import 'dart:ui' show Color;
+import 'dart:math' as math;
 
-enum CodeLineKind { context, added, removed }
+import 'package:flutter/widgets.dart';
+
+import '../../core/diff.dart';
+
+export '../../core/diff.dart' show LineKind;
 
 /// A coloured part of a line. Offsets count characters of the source text.
 class CodeSpan {
@@ -16,8 +20,10 @@ class CodeLine {
   CodeLine(
     this.text, {
     this.number,
-    this.kind = CodeLineKind.context,
+    this.kind = LineKind.context,
     this.spans = const [],
+    this.removedAbove = false,
+    this.removedBelow = false,
   });
 
   static const _tabWidth = 4;
@@ -25,8 +31,15 @@ class CodeLine {
   /// The source text, without a line break. This is what gets copied.
   final String text;
   final int? number;
-  final CodeLineKind kind;
+  final LineKind kind;
   final List<CodeSpan> spans;
+
+  /// Whether lines that are not shown were removed next to this one.
+  final bool removedAbove;
+  final bool removedBelow;
+
+  bool get isChanged =>
+      kind != LineKind.context || removedAbove || removedBelow;
 
   /// Characters that are invisible, or that hide or reorder the text around
   /// them.
@@ -55,6 +68,13 @@ class CodeLine {
   int toDisplay(int sourceOffset) =>
       _displayStarts?[sourceOffset] ?? sourceOffset;
 
+  /// The source character that is drawn at [displayOffset].
+  int characterAt(int displayOffset) {
+    final starts = _displayStarts;
+    if (starts == null) return displayOffset;
+    return math.max(0, starts.lastIndexWhere((s) => s <= displayOffset));
+  }
+
   /// The source offset closest to [displayOffset].
   int toSource(int displayOffset) {
     final starts = _displayStarts;
@@ -67,6 +87,63 @@ class CodeLine {
       }
     }
     return best;
+  }
+
+  /// Columns that a character takes. Outside Latin scripts it can be two.
+  static int _columnsOf(int codeUnit) => codeUnit > 0x1100 ? 2 : 1;
+
+  /// How many columns [display] takes at most.
+  late final int columns = display.codeUnits.fold(
+    0,
+    (sum, unit) => sum + _columnsOf(unit),
+  );
+
+  List<int> _parts = const [0];
+  int? _partsWidth;
+
+  /// Where the parts start when [display] is cut into parts of at most [width]
+  /// columns, or of any length when that is null.
+  List<int> partsFor(int? width) {
+    if (width == null || columns <= width) return const [0];
+    if (width != _partsWidth) {
+      _parts = _cut(width);
+      _partsWidth = width;
+    }
+    return _parts;
+  }
+
+  List<int> _cut(int width) {
+    final parts = [0];
+    var used = 0, at = 0;
+    // The last place after a space, and the columns used up to there.
+    int? space, usedAtSpace;
+    var hasText = false;
+    // Never cuts through an emoji or an accented letter.
+    for (final character in display.characters) {
+      final size = character.length == 1
+          ? _columnsOf(character.codeUnitAt(0))
+          : character.codeUnits.fold(0, (sum, u) => sum + _columnsOf(u));
+      if (used + size > width && at > parts.last) {
+        // Cutting at a space close to the start would waste most of the row.
+        if (space != null && usedAtSpace! * 3 > width) {
+          parts.add(space);
+          used -= usedAtSpace;
+        } else {
+          parts.add(at);
+          used = 0;
+        }
+        space = null;
+      }
+      used += size;
+      at += character.length;
+      if (character != ' ') {
+        hasText = true;
+      } else if (hasText) {
+        space = at;
+        usedAtSpace = used;
+      }
+    }
+    return parts;
   }
 
   String _toDisplayText() {

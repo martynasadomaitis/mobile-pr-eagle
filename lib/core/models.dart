@@ -30,6 +30,10 @@ class Reviewer {
   final ReviewState state;
 }
 
+/// A pull request at one commit. Data that belongs to a commit stays valid
+/// until there is a new one.
+typedef Revision = ({PullRequestId id, String commit});
+
 enum PullRequestState { open, merged, declined }
 
 @immutable
@@ -67,6 +71,8 @@ class PullRequest {
   /// How many approvals merging needs, or null when that is not known.
   final int? approvalsNeeded;
   final int commentCount;
+
+  Revision get revision => (id: id, commit: commit);
 
   int get approvals =>
       reviewers.where((r) => r.state == ReviewState.approved).length;
@@ -119,4 +125,20 @@ class ChangedFile {
   final int commentCount;
 
   String get name => path.split('/').last;
+
+  /// Whether there is an old version to compare with a new one.
+  bool get hasBothVersions =>
+      change != FileChange.added && change != FileChange.deleted;
+
+  /// Files with the same diff are equal, also after loading them again.
+  @override
+  bool operator ==(Object other) =>
+      other is ChangedFile &&
+      other.path == path &&
+      other.oldPath == oldPath &&
+      other.change == change &&
+      other.fingerprint == fingerprint;
+
+  @override
+  int get hashCode => Object.hash(path, oldPath, change, fingerprint);
 }

@@ -8,7 +8,11 @@
 - Line numbers and code scroll sideways together, so line numbers do not take up the screen when zoomed in.
 - A horizontal scrollbar shows that some text does not fit.
 - The vertical scrollbar has a track that shows, by colour, where the changes are.
-- The toolbar is compact and hides when scrolling down. It has arrow buttons for the previous and next change.
+- The toolbar is compact and hides when scrolling down. It has arrow buttons for the previous and next change. In landscape, they are just before the button that turns the screen.
+- The change that an arrow leads to lights up for a moment.
+- A toolbar button shows or hides all unchanged lines in the diffs. The choice is remembered between files.
+- In side by side, the separator can be dragged to see more of one version and less of the other. Its position is remembered between files.
+- Each side has its own horizontal scrollbar when its code does not fit.
 - Select text anywhere in the code.
 - Landscape modes for viewing code.
 - In the unified view, the text of removed code is much dimmer, so that a changed region reads as one block at a glance. Its red background and red bar at the left are still easy to notice.
@@ -16,41 +20,54 @@
 
 ## Implementation
 
-Partly built. A prototype with a made-up 5,000-line file covers the unified diff look, highlighting, zoom and selection. It opens from the start screen in development builds. Everything else below is planned.
+Built on demo data. Comments between the lines come in step 5 of the plan.
 
 **Views**
 
 - Portrait has Diff and Full file. Landscape has Side by side, Unified and Full file.
-- Turning the phone changes the layout. A rotate button does the same for people who lock rotation. The portrait diff opens as side by side.
+- Turning the phone changes the layout. The button at the right end of the toolbar does the same for people who lock rotation. From then on, only the button turns the screen, until the viewer closes.
+- The portrait diff opens as side by side in landscape. When the reader chooses Unified there, that is remembered until the viewer closes.
+- Changing the view or turning the phone keeps the place in the file and the zoom. A removed line at the top stays there if the new view has it. Otherwise the next line of the changed file takes its place.
 - **Unified:** removed lines have grey text with no syntax colours, on a red background as strong as the green one of added lines. The bar at the left is red for removed lines and green for added lines.
-- **Side by side:** matching old and new lines share a row and long lines wrap. Backgrounds are the same as in the unified view.
-- **Full file:** changed lines are marked beside the line numbers. The toolbar arrows and the change track work here too.
+- **Side by side:** old and new lines that replace each other share a row, and long lines wrap. Colours are the same as in the unified view. New and deleted files have nothing to compare, so they show the unified view.
+- The separator between the two sides can be dragged from 10% to 90% of the width, and settles in the middle when let go close to it. The grey grip shows where it is, but it can be dragged at any height. The wider side decides where lines wrap. The narrower side then scrolls sideways on its own and has its own scrollbar, because wrapping it there would leave large empty spaces on the wide side. With the separator in the middle, all lines fit and neither side scrolls.
+- **Full file:** added lines have a green bar beside their number. A red line shows where lines were removed. The toolbar arrows and the change track work here too. A deleted file has no such view, because its diff is already complete.
+- The diffs leave out most unchanged lines. A row in their place opens all of them, and hides them again. For more than 40 lines, it can also add 20 at either end.
+- The toolbar button shows all of them in every file, without those rows, and turns yellow. A file then opens at its first line, once it has loaded. If it cannot load or is too large, the diff shows with its rows. Turning the button on or tapping a row then tries again and says why. Turning the button off also hides lines that were opened by hand. New files, deleted files, renames without changes and the full file have nothing to hide, so the button is not there.
+- A note shows where the old or the new file ends without a line break, because Git counts that as a difference.
+- Binary files, renames without changes, and files with more than 20,000 changed lines, 3 million characters or a line of 20,000 characters show a message instead. Side by side also needs lines of at most 5,000 characters, because wrapping longer ones is slow.
+- Git does not say that a renamed file is binary, so the full file also checks for zero characters near its start.
 
 **Toolbar and scrollbars**
 
-- The toolbar (`CodeToolbar`) is 40 px high and lies over the code. It slides away on scrolling down and returns on scrolling up or at the top of the file, without moving the code.
+- `StoredSetting` keeps the separator and the choice of unchanged lines on the phone, so they also apply after a restart.
+- The toolbar (`CodeToolbar`, built from the shared `Toolbar`) lies over the code in rows of 40 px. Portrait has a second row with the views and "Mark reviewed", and a bar at the bottom to move between files. Landscape fits everything in one row. `ToolbarScreen` hides the phone's status bar there.
+- The bars slide away on scrolling down. They return on scrolling up and at both ends of the file, without moving the code.
 - An arrow places the change just below the toolbar, with two lines above it for context. After scrolling by hand, the arrows start from what is on screen. An arrow is dimmed when there is no further change that way.
+- The lines of that change turn yellow and fade back within a second.
 - The change track (`ChangeTrack`) is also the vertical scrollbar. Removed lines are red in its left lane and added lines green in its right lane, so they can be told apart by position too. Touching or dragging it moves through the file. Drags can also start just beside it, where taps still reach the code.
 - The horizontal scrollbar stays visible whenever lines are wider than the screen.
-- `CodeViewController` connects the toolbar to the code. It carries the zoom, whether the toolbar shows, and which arrows are available.
+- `CodeViewController` connects the bars to the code. It carries the zoom, the place in the file, whether the bars show, and which arrows are available.
+- Previous and next file follow the order of the file tree. "File 4 of 7" leads back to the tree.
 
 **Loading**
 
-- The diff comes from Bitbucket as standard diff text. Our own parser turns it into files, blocks and lines.
-- Full files load with `GET /repositories/{workspace}/{repo}/src/{commit}/{path}` and are cached by commit. The same content fills in unchanged lines when the user expands them.
-- Whole files are highlighted, not single diff blocks, so multi-line strings and comments get the right colours. This runs in the background. Plain text shows first, and colours arrive without moving the code or clearing a selection.
-- Highlighting slows down sharply with length. On the emulator, 1,000 lines take 0.4 s and 5,000 lines take 6.8 s, because `re_highlight` copies the rest of the file at every token. Step 4 fixes this with a patch or by highlighting in parts.
+- The Git provider gives a file's diff in Git's unified format. `FileDiff` turns it into blocks and lines.
+- It also gives the whole changed file. That fills in unchanged lines, and finds the colours. The diff shows without waiting for it, unless all unchanged lines are to show.
+- Both are kept in memory by commit, so going back to a file needs no request. If they do not fit together, the pull request has changed in between. The full file then offers to load everything again, and the diff shows without colours. Opening unchanged lines there says so and loads everything again.
+- `file_page.dart` arranges the lines for each view.
+- Whole files are highlighted, not single diff blocks, so multi-line strings and comments get the right colours. This runs in the background. Plain text shows first, and colours arrive without moving the code or clearing a selection. Files over 1 million characters stay plain.
+- Highlighting uses a patched copy of `re_highlight` in `third_party/`. The original copied the rest of the file at the end of every coloured part, so long files were slow. On the emulator, a TypeScript file of 5,000 lines now takes about 0.4 s. A similar one took 6.8 s before.
 - Joined characters in the code font are turned off, so `<=` is never drawn as one sign.
-- Binary files and very large files show a message instead of code.
 
 **Zoom and selection**
 
-- `CodeView` draws each line itself and gives all lines the same height. The position of any line is therefore known without laying out the file, and only visible lines are built.
-- Pinching scales the drawing, so text stays sharp and is not laid out again. The code under the fingers stays in place. Zoom runs from 60% to 250% and settles on 100% when it ends close to it.
-- Line numbers, signs and code scroll sideways as one. Comments sit between lines and always stay in view at the width of the screen.
+- `CodeView` draws each line itself and gives all lines of text the same height. In side by side, `CodeRows` finds where lines wrap by counting characters. The position of any line is therefore known without laying out the file. `SliverRows` uses that to build only the visible lines.
+- Pinching scales the drawing, so text stays sharp. The code under the fingers stays in place. Side by side wraps the lines again for the new size. Zoom runs from 60% to 250% and settles on 100% when it ends close to it.
+- Line numbers, signs and code scroll sideways as one, in side by side for each side. Rows between the lines always stay in view at the width of the screen.
 - A long press selects a word. Dragging on, or dragging a handle, extends the selection. The code scrolls along when the finger moves towards an edge.
 - The selection is stored as positions in the source text (`CodeSelectionController`). Copied text keeps its line breaks and tabs, and never includes line numbers, signs or comments.
-- The selection menu offers Copy and Comment, which receives the selected lines. Share is planned.
+- In side by side, a selection stays on the side where it started.
+- The selection menu offers Copy and Share, which opens the phone's share sheet. Comment is ready in `CodeView` and comes with step 5. It receives the selected lines.
 - The menu hides while the code moves and returns when it rests, if the selected text is on screen.
 - Characters that would hide or reorder code, such as zero-width letters and text direction overrides, are drawn as a visible mark. Copied text keeps the originals.
-- In side by side, a selection stays on the side where it started.

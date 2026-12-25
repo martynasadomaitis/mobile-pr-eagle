@@ -1,6 +1,7 @@
 import '../../core/models.dart';
 import '../git_provider.dart';
 import 'demo_data.dart';
+import 'demo_files.dart';
 
 /// Made-up pull requests, kept in memory. Never uses the network.
 class DemoGitProvider implements GitProvider {
@@ -43,7 +44,7 @@ class DemoGitProvider implements GitProvider {
 
   @override
   Future<LineCounts> lineCounts(PullRequestId id) =>
-      _respond(() => totalLines(_find(id).files));
+      _respond(() => totalLines(_changedFiles(id)));
 
   @override
   Future<List<BuildResult>> builds(PullRequestId id) =>
@@ -54,8 +55,31 @@ class DemoGitProvider implements GitProvider {
       _respond(() => _find(id).hasConflicts);
 
   @override
-  Future<List<ChangedFile>> changedFiles(PullRequestId id) =>
-      _respond(() => _find(id).files);
+  Future<List<ChangedFile>> changedFiles(Revision revision) =>
+      _respond(() => _changedFiles(revision.id));
+
+  @override
+  Future<String> fileDiff(Revision revision, ChangedFile file) =>
+      _respond(() => _findFile(revision.id, file).diff());
+
+  @override
+  Future<String> fileContent(Revision revision, ChangedFile file) =>
+      _respond(() {
+        if (file.change == FileChange.deleted) {
+          throw const GitException(GitFailure.notFound);
+        }
+        return _findFile(revision.id, file).content;
+      });
+
+  List<ChangedFile> _changedFiles(PullRequestId id) => [
+    for (final demo in _find(id).files) demo.file,
+  ];
+
+  DemoFile _findFile(PullRequestId id, ChangedFile file) =>
+      _find(id).files.firstWhere(
+        (demo) => demo.file.path == file.path,
+        orElse: () => throw const GitException(GitFailure.notFound),
+      );
 
   DemoPullRequest _find(PullRequestId id) => _data.firstWhere(
     (demo) => demo.pullRequest.id == id,

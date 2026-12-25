@@ -7,7 +7,7 @@ import 'code_colors.dart';
 import 'code_document.dart';
 
 /// A run of added or removed lines, as fractions of the whole file's height.
-typedef TrackMark = ({double top, double bottom, CodeLineKind kind});
+typedef TrackMark = ({double top, double bottom, LineKind kind});
 
 /// The part of the file on screen, as fractions of the whole file's height.
 typedef TrackWindow = ({double top, double bottom});
@@ -17,7 +17,7 @@ typedef TrackWindow = ({double top, double bottom});
 class ChangeTrack extends StatelessWidget {
   const ChangeTrack({
     super.key,
-    required this.scroll,
+    required this.moved,
     required this.marks,
     required this.window,
     required this.onSeek,
@@ -30,7 +30,8 @@ class ChangeTrack extends StatelessWidget {
   /// beside the track still reach the code.
   static const touchWidth = 28.0;
 
-  final Listenable scroll;
+  /// Notifies when the code has moved.
+  final Listenable moved;
 
   /// Read while painting, when the positions of all lines are up to date.
   final ValueGetter<List<TrackMark>> marks;
@@ -63,7 +64,7 @@ class ChangeTrack extends StatelessWidget {
             },
             child: CustomPaint(
               size: Size(width, constraints.maxHeight),
-              painter: _TrackPainter(scroll, marks, window),
+              painter: _TrackPainter(moved, marks, window),
             ),
           ),
         ),
@@ -73,8 +74,8 @@ class ChangeTrack extends StatelessWidget {
 }
 
 class _TrackPainter extends CustomPainter {
-  _TrackPainter(Listenable scroll, this.marks, this.window)
-    : super(repaint: scroll);
+  _TrackPainter(Listenable moved, this.marks, this.window)
+    : super(repaint: moved);
 
   final ValueGetter<List<TrackMark>> marks;
   final ValueGetter<TrackWindow> window;
@@ -93,7 +94,7 @@ class _TrackPainter extends CustomPainter {
         _shortestMark,
         (mark.bottom - mark.top) * size.height,
       );
-      final added = mark.kind == CodeLineKind.added;
+      final added = mark.kind == LineKind.added;
       paint.color = added ? CodeColors.addedMark : CodeColors.removedMark;
       canvas.drawRect(
         Rect.fromLTWH(

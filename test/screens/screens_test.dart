@@ -163,7 +163,7 @@ void main() {
       expect(find.text('Build #1907'), findsOne);
       expect(find.text('Merge conflicts'), findsOne);
 
-      await tester.tap(find.byTooltip('Back to pull requests'));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.text('Reviewing 7'), findsOne);
     });
@@ -228,7 +228,7 @@ void main() {
       await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.byTooltip('Back to pull requests'));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
@@ -250,6 +250,20 @@ void main() {
       expect(find.text('Normal'), findsOne);
       expect(find.text('End'), findsOne);
       expect(find.textContaining('fill'), findsNothing);
+    });
+
+    testWidgets('HTML keeps its lines, and comments in a text stay hidden', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MarkdownText('<ul>\n<li>a</li>\n</ul>\n\nSee <!-- no --> it'),
+          ),
+        ),
+      );
+      expect(find.text('<ul>\n<li>a</li>\n</ul>'), findsOne);
+      expect(find.text('See  it'), findsOne);
     });
 
     testWidgets('list numbers stay on one line in large text', (tester) async {
@@ -322,7 +336,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('1 of 7 reviewed'), findsOne);
 
-      await tester.tap(find.byTooltip('Back to pull requests'));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await openFiles(tester);
       expect(find.text('1 of 7 reviewed'), findsOne);
@@ -374,6 +388,27 @@ void main() {
     expect(find.text('0 of 7 reviewed'), findsOne);
   });
 
+  testWidgets('leaving the files closes the keyboard of the search', (
+    tester,
+  ) async {
+    await openApp(tester);
+    await tapText(tester, 'Retry failed webhooks');
+    await tapText(tester, 'Files 7');
+    await tester.showKeyboard(find.byType(TextField));
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tapText(tester, 'Overview');
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // Opening a file does the same, also after coming back.
+    await tapText(tester, 'Files 7');
+    await tester.showKeyboard(find.byType(TextField));
+    await tapText(tester, 'deliver.ts');
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
   testWidgets('searching files sideways leaves room for matches', (
     tester,
   ) async {
@@ -385,7 +420,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'webhooks');
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byType(ListView)).height, greaterThan(56));
+    final search = tester.getRect(find.byType(TextField));
+    expect(search.top, greaterThanOrEqualTo(0));
+    expect(320 - 190 - search.bottom, greaterThan(56));
+    expect(tester.getTopLeft(fileRow('webhooks.md')).dy, lessThan(130));
   });
 
   group('every demo pull request fits', () {
@@ -427,16 +465,88 @@ void main() {
             await tester.drag(find.byType(ListView), const Offset(0, -300));
             await tester.pumpAndSettle();
           }
+          // Brings the toolbar back.
+          await tester.drag(find.byType(ListView), const Offset(0, 60));
+          await tester.pumpAndSettle();
           await tapText(tester, 'Files');
           for (var i = 0; i < 3; i++) {
             await tester.drag(find.byType(ListView), const Offset(0, -300));
             await tester.pumpAndSettle();
           }
-          await tester.tap(find.byTooltip('Back to pull requests'));
+          await tester.drag(find.byType(ListView), const Offset(0, 60));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Back'));
           await tester.pumpAndSettle();
         }
       });
     }
+  });
+
+  testWidgets('the toolbar and the file search hide while scrolling down', (
+    tester,
+  ) async {
+    await openApp(tester);
+    await tapText(tester, 'All open');
+    await tester.scrollUntilVisible(
+      find.textContaining('Rename every icon'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tapText(tester, 'Rename every icon');
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    Future<void> drag(double by) async {
+      await tester.drag(find.byType(ListView), Offset(0, by));
+      await tester.pumpAndSettle();
+    }
+
+    await tapText(tester, 'Files');
+    final search = find.byType(TextField);
+    final shown = (top('Overview'), tester.getTopLeft(search).dy);
+    await drag(-400);
+    expect(top('Overview'), lessThan(0));
+    expect(tester.getBottomLeft(search).dy, lessThan(0));
+    await drag(60);
+    expect((top('Overview'), tester.getTopLeft(search).dy), shown);
+
+    // Changing the search starts at the first match, with the bars.
+    await tester.showKeyboard(search);
+    await drag(-400);
+    expect(top('Overview'), lessThan(0));
+    await tester.enterText(search, 's');
+    await tester.pumpAndSettle();
+    expect((top('Overview'), tester.getTopLeft(search).dy), shown);
+  });
+
+  testWidgets('the toolbar hides while scrolling down the overview', (
+    tester,
+  ) async {
+    await openApp(tester, size: const Size(320, 500));
+    await tapText(tester, _webhooks);
+    double top() => tester.getTopLeft(find.text('Files 7')).dy;
+    final shown = top();
+    await tester.drag(find.byType(ListView), const Offset(0, -150));
+    await tester.pumpAndSettle();
+    expect(top(), lessThan(0));
+    await tester.drag(find.byType(ListView), const Offset(0, 40));
+    await tester.pumpAndSettle();
+    expect(top(), shown);
+  });
+
+  testWidgets('the toolbar returns when a list gets short', (tester) async {
+    await openApp(tester, size: const Size(320, 322));
+    await tapText(tester, _webhooks);
+    await tapText(tester, 'Files 7');
+    // The bars stay until the files reach the top.
+    await tester.drag(find.byType(ListView), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Overview')).dy, greaterThan(0));
+    await tester.drag(find.byType(ListView), const Offset(0, -85));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Overview')).dy, lessThan(0));
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Overview')).dy, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('demo options can empty the list', (tester) async {

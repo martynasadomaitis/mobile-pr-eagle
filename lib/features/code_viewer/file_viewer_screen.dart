@@ -1,0 +1,420 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/theme.dart';
+import '../../app/widgets/load_error.dart';
+import '../../app/widgets/toolbar.dart';
+import '../../core/models.dart';
+import '../../git_providers/git_provider.dart';
+import '../../git_providers/providers.dart';
+import '../file_tree/file_tree.dart';
+import '../reviewed_files/reviewed_files.dart';
+import '../reviewed_files/toggle_reviewed.dart';
+import 'code_toolbar.dart';
+import 'code_view.dart';
+import 'file_view.dart';
+import 'viewer_settings.dart';
+
+/// The changed files of a pull request, one at a time.
+class FileViewerScreen extends ConsumerStatefulWidget {
+  const FileViewerScreen(this.id, {super.key, required this.path});
+
+  final PullRequestId id;
+
+  /// Of the file to open first.
+  final String path;
+
+  @override
+  ConsumerState<FileViewerScreen> createState() => _FileViewerScreenState();
+}
+
+class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
+  late String _path = widget.path;
+  var _controller = CodeViewController();
+
+  bool _showFull = false;
+
+  /// Side by side needs the width of a phone held sideways. There it is what
+  /// the diff opens as, until the reader chooses the unified one.
+  bool _unifiedWhenWide = false;
+
+  @override
+  void dispose() {
+    // Lets the other screens turn with the phone again.
+    unawaited(SystemChrome.setPreferredOrientations(const []));
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// Whether the phone is held sideways.
+  bool get _isWide {
+    final size = MediaQuery.sizeOf(context);
+    return size.width > size.height;
+  }
+
+  void _open(String path) {
+    final old = _controller;
+    setState(() {
+      _path = path;
+      _controller = CodeViewController(zoom: old.zoom);
+    });
+    // The view of the old file uses it until the end of this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  void _turn({required bool toWide}) => unawaited(
+    SystemChrome.setPreferredOrientations(
+      toWide
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ]
+          : const [DeviceOrientation.portraitUp],
+    ),
+  );
+
+  void _choose(FileLayout layout, {required bool isWide}) => setState(() {
+    _showFull = layout == FileLayout.full;
+    if (isWide && !_showFull) _unifiedWhenWide = layout == FileLayout.unified;
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.id;
+    final loadedPullRequest = ref.watch(pullRequestProvider(id));
+    final loadedFiles = ref.watch(changedFilesProvider(id));
+    final revision = loadedPullRequest.value?.revision;
+    // In the same order as in the file tree.
+    final files = [
+      for (final row in buildFileTree(loadedFiles.value ?? const []))
+        if (row is FileRow) row.file,
+    ];
+    final index = files.indexWhere((file) => file.path == _path);
+    final file = index < 0 ? null : files[index];
+    final isWide = _isWide;
+
+    final Object? error;
+    if (loadedPullRequest.hasFailed && revision == null) {
+      error = loadedPullRequest.error;
+    } else if (loadedFiles.hasFailed && !loadedFiles.hasValue) {
+      error = loadedFiles.error;
+    } else if (loadedFiles.hasValue && !loadedFiles.isLoading && file == null) {
+      error = const GitException(GitFailure.notFound);
+    } else {
+      error = null;
+    }
+
+    // A new or deleted file has nothing to compare, and a deleted file is
+    // complete in its diff.
+    final hasText = file != null && !file.isBinary;
+    final layouts = [
+      if (hasText) ...[
+        if (isWide && file.hasBothVersions) FileLayout.sideBySide,
+        FileLayout.unified,
+        if (file.change != FileChange.deleted) FileLayout.full,
+      ],
+    ];
+    final layout = _showFull && layouts.contains(FileLayout.full)
+        ? FileLayout.full
+        : layouts.contains(FileLayout.sideBySide) && !_unifiedWhenWide
+        ? FileLayout.sideBySide
+        : FileLayout.unified;
+    final topInset = Toolbar.rowHeight * (isWide || file == null ? 1 : 2);
+
+    return ToolbarScreen(
+      backgroundColor: AppColors.surface,
+      toolbar: _toolbar(files, index, layouts, layout, isWide: isWide),
+      child: SafeArea(
+        top: false,
+        child: ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (error != null)
+                LoadError(
+                  error: error,
+                  onRetry: () => ref
+                    ..invalidate(pullRequestProvider(id))
+                    ..invalidate(changedFilesProvider(id)),
+                )
+              else if (file == null || revision == null)
+                const Center(child: CircularProgressIndicator())
+              else
+                FileView(
+                  (revision: revision, file: file),
+                  key: ValueKey(file.path),
+                  layout: layout,
+                  controller: _controller,
+                  topInset: topInset,
+                  bottomInset: isWide ? 0 : _FileBar.height,
+                ),
+              if (file != null && !isWide)
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: SlidingBar(
+                    changes: _controller,
+                    isVisible: () => _controller.toolbarVisible,
+                    edge: AxisDirection.down,
+                    child: _FileBar(files: files, index: index, onOpen: _open),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _toolbar(
+    List<ChangedFile> files,
+    int index,
+    List<FileLayout> layouts,
+    FileLayout layout, {
+    required bool isWide,
+  }) {
+    final file = index < 0 ? null : files[index];
+    final turn = ToolbarButton(
+      icon: isWide ? Icons.stay_current_portrait : Icons.stay_current_landscape,
+      tooltip: isWide ? 'Turn to portrait' : 'Turn to landscape',
+      onPressed: () => _turn(toWide: !isWide),
+    );
+    if (file == null) {
+      return CodeToolbar(
+        title: _path.split('/').last,
+        controller: _controller,
+        lastAction: turn,
+      );
+    }
+    final reviewedButton = _ReviewedButton(widget.id, file, isCompact: isWide);
+    final isTight = MediaQuery.sizeOf(context).width < 760;
+    final layoutTabs = layouts.length < 2
+        ? null
+        : ToolbarTabs(
+            [
+              for (final layout in layouts)
+                switch (layout) {
+                  FileLayout.sideBySide => isTight ? 'Split' : 'Side by side',
+                  FileLayout.unified => isWide ? 'Unified' : 'Diff',
+                  FileLayout.full => isWide && isTight ? 'Full' : 'Full file',
+                },
+            ],
+            selected: layouts.indexOf(layout),
+            fillsRow: !isWide,
+            isTight: isTight,
+            onSelected: (index) => _choose(layouts[index], isWide: isWide),
+          );
+    return CodeToolbar(
+      title: file.name,
+      subtitle: _Subtitle(file),
+      controller: _controller,
+      actions: [
+        // Only a diff with both versions leaves out unchanged lines.
+        if (layouts.isNotEmpty &&
+            layout != FileLayout.full &&
+            file.hasBothVersions &&
+            file.lines != (added: 0, removed: 0))
+          const _AllLinesButton(),
+        if (isWide) ...[
+          ?layoutTabs,
+          ..._fileButtons(files, index, _open, color: AppColors.surface),
+          reviewedButton,
+        ],
+      ],
+      lastAction: turn,
+      secondRow: isWide
+          ? null
+          : Row(
+              spacing: 12,
+              children: [
+                Expanded(child: layoutTabs ?? const SizedBox()),
+                reviewedButton,
+              ],
+            ),
+    );
+  }
+}
+
+/// Arrows to the previous and the next file.
+List<Widget> _fileButtons(
+  List<ChangedFile> files,
+  int index,
+  ValueChanged<String> onOpen, {
+  required Color color,
+}) => [
+  ToolbarButton(
+    icon: Icons.chevron_left,
+    tooltip: 'Previous file',
+    color: color,
+    onPressed: index > 0 ? () => onOpen(files[index - 1].path) : null,
+  ),
+  ToolbarButton(
+    icon: Icons.chevron_right,
+    tooltip: 'Next file',
+    color: color,
+    onPressed: index < files.length - 1
+        ? () => onOpen(files[index + 1].path)
+        : null,
+  ),
+];
+
+/// Moves between files, at the bottom of a phone held upright.
+class _FileBar extends StatelessWidget {
+  const _FileBar({
+    required this.files,
+    required this.index,
+    required this.onOpen,
+  });
+
+  static const height = 44.0;
+
+  final List<ChangedFile> files;
+  final int index;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final [previous, next] = _fileButtons(
+      files,
+      index,
+      onOpen,
+      color: AppColors.ink,
+    );
+    return Material(
+      color: AppColors.surface,
+      shape: const Border(top: BorderSide(color: AppColors.divider)),
+      child: SizedBox(
+        height: height,
+        child: Row(
+          children: [
+            const SizedBox(width: 8),
+            previous,
+            Expanded(
+              child: TextButton(
+                style: TextButton.styleFrom(foregroundColor: AppColors.link),
+                onPressed: () => Navigator.maybePop(context),
+                child: Text(
+                  'File ${index + 1} of ${files.length}',
+                  maxLines: 1,
+                  textScaler: MediaQuery.textScalerOf(
+                    context,
+                  ).clamp(maxScaleFactor: 1.4),
+                ),
+              ),
+            ),
+            next,
+            const SizedBox(width: 8),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Line counts and folder of a file, below its name.
+class _Subtitle extends StatelessWidget {
+  const _Subtitle(this.file);
+
+  final ChangedFile file;
+
+  @override
+  Widget build(BuildContext context) {
+    final folder = (file.path.split('/')..removeLast()).join('/');
+    final (:added, :removed) = file.lines;
+    const code = TextStyle(fontFamily: AppFonts.code);
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (!file.isBinary) ...[
+            TextSpan(
+              text: '+$added',
+              semanticsLabel: '$added lines added,',
+              style: code.copyWith(color: AppColors.addedOnInk),
+            ),
+            TextSpan(
+              text: ' −$removed  ',
+              semanticsLabel: ' $removed removed ',
+              style: code.copyWith(color: AppColors.removedOnInk),
+            ),
+          ],
+          TextSpan(text: folder),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows or hides all unchanged lines, in every file.
+class _AllLinesButton extends ConsumerWidget {
+  const _AllLinesButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showsAll = ref.watch(showsAllLinesProvider);
+    return ToolbarButton(
+      icon: showsAll ? Icons.unfold_less : Icons.unfold_more,
+      tooltip: showsAll ? 'Hide unchanged lines' : 'Show all unchanged lines',
+      color: showsAll ? AppColors.beak : AppColors.surface,
+      onPressed: () =>
+          ref.read(showsAllLinesProvider.notifier).choose(!showsAll),
+    );
+  }
+}
+
+/// Marks the file as reviewed, or removes the mark.
+class _ReviewedButton extends ConsumerWidget {
+  const _ReviewedButton(this.id, this.file, {required this.isCompact});
+
+  final PullRequestId id;
+  final ChangedFile file;
+
+  /// Only the icon.
+  final bool isCompact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = reviewedFilesProvider(id);
+    final marks = ref.watch(provider);
+    final isReviewed = marks.current?.contains(file) ?? false;
+    final onPressed = marks.hasFailed
+        ? () => refreshOrTell(context, () => ref.refresh(provider.future))
+        : marks.hasValue
+        ? () => toggleReviewed(context, ref, id, file)
+        : null;
+    final icon = isReviewed ? Icons.check_circle : Icons.check_circle_outline;
+    if (isCompact) {
+      return ToolbarButton(
+        icon: icon,
+        tooltip: isReviewed ? 'Reviewed' : 'Mark reviewed',
+        onPressed: onPressed,
+        color: isReviewed ? AppColors.addedOnInk : AppColors.surface,
+      );
+    }
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      label: Text(isReviewed ? 'Reviewed' : 'Mark reviewed'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: isReviewed ? AppColors.ink : AppColors.surface,
+        disabledForegroundColor: AppColors.onInkMuted,
+        backgroundColor: isReviewed ? AppColors.addedOnInk : null,
+        side: BorderSide(
+          color: isReviewed ? AppColors.addedOnInk : AppColors.outline,
+        ),
+        // The same for both labels.
+        fixedSize: const Size.fromHeight(32),
+        minimumSize: const Size(148, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(
+          fontFamily: AppFonts.ui,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}

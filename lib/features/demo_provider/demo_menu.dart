@@ -1,7 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../git_providers/demo/demo_git_provider.dart';
 import '../../git_providers/git_provider.dart';
@@ -65,15 +63,6 @@ class _DemoMenuState extends ConsumerState<_DemoMenu> {
                 ],
               ),
             ),
-            if (!kReleaseMode)
-              ListTile(
-                title: const Text('Code viewer prototype'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  Navigator.pop(context);
-                  GoRouter.of(context).push('/prototype/code');
-                },
-              ),
           ],
         ),
       ),
