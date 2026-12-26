@@ -26,7 +26,8 @@ abstract interface class GitProvider {
   /// Results for the latest commit of the pull request.
   Future<List<BuildResult>> builds(PullRequestId id);
 
-  Future<bool> hasConflicts(PullRequestId id);
+  /// For an open pull request.
+  Future<MergeChecks> mergeChecks(PullRequestId id);
 
   /// The files that the pull request changed up to this commit.
   Future<List<ChangedFile>> changedFiles(Revision revision);
@@ -42,11 +43,13 @@ abstract interface class GitProvider {
   Future<List<Comment>> comments(PullRequestId id);
 
   /// Comments on [place], or on the pull request as a whole. A reply is about
-  /// the same place as the comment it answers.
+  /// the same place as the comment it answers. Fails with [newCommits] when
+  /// [place] is from another [commit] than the latest one.
   Future<Comment> addComment(
     PullRequestId id,
     String text, {
     CommentPlace? place,
+    String? commit,
     String? replyTo,
   });
 
@@ -67,6 +70,13 @@ abstract interface class GitProvider {
     required String description,
   });
 }
+
+/// A comment could end up at other lines than those that the user saw.
+const newCommits = GitException(
+  GitFailure.conflict,
+  'There are new commits. Check that the comment is still at the right line, '
+  'and then try again.',
+);
 
 /// Some Git sites first put a pull request in a queue, where it can wait for a
 /// long time.

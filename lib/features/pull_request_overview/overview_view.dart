@@ -104,6 +104,10 @@ class _Opened extends StatelessWidget {
   Widget build(BuildContext context) {
     final author = pullRequest.author;
     final state = switch (pullRequest.state) {
+      PullRequestState.open when pullRequest.isDraft => (
+        'Draft',
+        AppColors.attention,
+      ),
       PullRequestState.open => null,
       PullRequestState.merged => ('Merged', AppColors.added),
       PullRequestState.declined => ('Declined', AppColors.removed),
@@ -137,15 +141,21 @@ class _Opened extends StatelessWidget {
   }
 }
 
-class _Reviewers extends StatelessWidget {
+class _Reviewers extends ConsumerWidget {
   const _Reviewers(this.pullRequest);
 
   final PullRequest pullRequest;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final approvals = pullRequest.approvals;
-    final needed = pullRequest.approvalsNeeded ?? 0;
+    final needed = pullRequest.state == PullRequestState.open
+        ? ref
+                  .watch(mergeChecksProvider(pullRequest.id))
+                  .current
+                  ?.approvalsNeeded ??
+              0
+        : 0;
     final plural = (needed > 0 ? needed : approvals) == 1 ? '' : 's';
     return _Section(
       spacing: 12,
@@ -220,9 +230,7 @@ class _Checks extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final buildsOfThis = buildsProvider(pullRequest.revision);
-    final conflictsOfThis = hasConflictsProvider(pullRequest.id);
     final builds = ref.watch(buildsOfThis);
-    final conflicts = ref.watch(conflictsOfThis);
     return _Section(
       children: [
         if (builds.current case final results? when results.isNotEmpty)
@@ -237,18 +245,34 @@ class _Checks extends ConsumerWidget {
             failed: builds.hasFailed,
             onRetry: () => ref.invalidate(buildsOfThis),
           ),
-        const Divider(height: 1),
-        _CheckRow(
-          'Merge conflicts',
-          status: switch (conflicts.value) {
-            null => null,
-            true => const _Status('Yes', AppColors.removed),
-            false => const _Status('None', AppColors.added),
-          },
-          failed: conflicts.hasFailed,
-          onRetry: () => ref.invalidate(conflictsOfThis),
-        ),
+        // Nobody checks this any more once it is merged or declined.
+        if (pullRequest.state == PullRequestState.open) ...[
+          const Divider(height: 1),
+          _conflicts(ref),
+        ],
       ],
+    );
+  }
+
+  Widget _conflicts(WidgetRef ref) {
+    final provider = mergeChecksProvider(pullRequest.id);
+    final checks = ref.watch(provider);
+    return _CheckRow(
+      'Merge conflicts',
+      status: switch (checks.value) {
+        null => null,
+        MergeChecks(hasConflicts: true) => const _Status(
+          'Yes',
+          AppColors.removed,
+        ),
+        MergeChecks(hasConflicts: false) => const _Status(
+          'None',
+          AppColors.added,
+        ),
+        _ => const _Status('Unknown', AppColors.mutedInk),
+      },
+      failed: checks.hasFailed,
+      onRetry: () => ref.invalidate(provider),
     );
   }
 

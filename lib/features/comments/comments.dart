@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
+import '../../git_providers/git_provider.dart';
 import '../../git_providers/providers.dart';
+import '../../git_providers/session.dart';
 import 'comment_threads.dart';
 
 /// The comments that the Git site has.
@@ -59,7 +61,10 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
   int _lastNew = 0;
 
   @override
-  Map<String, PendingComment> build() => const {};
+  Map<String, PendingComment> build() {
+    ref.watch(userIdProvider);
+    return const {};
+  }
 
   /// [replyTo] is the first comment of a thread.
   void add(String text, {CommentPlace? place, Comment? replyTo}) => unawaited(
@@ -124,7 +129,9 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
   Future<void> _send(PendingKind kind, Comment comment) async {
     _put(PendingComment(kind, comment));
     final provider = ref.read(gitProviderProvider);
+    final user = ref.read(userIdProvider);
     final isNew = kind == PendingKind.add;
+    final pullRequest = pullRequestProvider(id);
     final Comment sent;
     try {
       sent = isNew
@@ -132,10 +139,17 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
               id,
               comment.text,
               place: comment.replyTo == null ? comment.place : null,
+              // The one that the user sees.
+              commit: ref.read(pullRequest.exists)
+                  ? ref.read(pullRequest).value?.commit
+                  : null,
               replyTo: comment.replyTo,
             )
           : await provider.editComment(id, comment.id, comment.text);
     } on Object catch (error) {
+      // The next user must not find it.
+      if (ref.read(userIdProvider) != user) return;
+      if (error == newCommits) ref.invalidate(pullRequest);
       return _put(PendingComment(kind, comment, error: error));
     }
     _finish(
@@ -186,7 +200,10 @@ typedef CommentTarget = ({
 const CommentTarget onPullRequest = (place: null, replyTo: null, editing: null);
 
 /// Texts that were not sent yet, to go on with later. Kept while the app runs.
-final draftsProvider = Provider((_) => Drafts());
+final draftsProvider = Provider((ref) {
+  ref.watch(userIdProvider);
+  return Drafts();
+});
 
 class Drafts {
   final _texts = <Object, String>{};

@@ -510,7 +510,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), file);
       await tester.pumpAndSettle();
-      await tester.tap(fileRow(file));
+      // The middle of a very long name is not on screen.
+      await tester.tapAt(tester.getTopLeft(fileRow(file)) + const Offset(5, 5));
       await tester.pumpAndSettle();
       expect(find.text(message), findsOne);
       expect(find.byType(CodeView), findsNothing);

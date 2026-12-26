@@ -2,11 +2,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/models.dart';
+import '../features/authentication/account_screen.dart';
+import '../features/authentication/repositories_screen.dart';
+import '../features/authentication/sign_in_screen.dart';
 import '../features/code_viewer/file_viewer_screen.dart';
 import '../features/edit_pull_request/edit_screen.dart';
 import '../features/pull_request_list/pull_request_list_screen.dart';
 import '../features/pull_request_overview/pull_request_screen.dart';
 import '../features/review_actions/merge_screen.dart';
+import '../git_providers/session.dart';
+
+const signInPath = '/sign-in';
+const accountPath = '/account';
+const repositoriesPath = '/repositories';
 
 /// Such as `/pull-requests/acme-pay/billing-api/482`.
 String pullRequestPath(PullRequestId id) =>
@@ -32,7 +40,31 @@ PullRequestId _idFrom(GoRouterState state) {
 
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
+    redirect: (_, state) {
+      final session = ref.read(sessionProvider);
+      final path = state.uri.path;
+      final needed = !session.isSignedIn
+          ? signInPath
+          : session.needsRepositories && path != accountPath
+          ? repositoriesPath
+          : path == signInPath
+          ? '/'
+          : null;
+      return needed == path ? null : needed;
+    },
     routes: [
+      GoRoute(
+        path: signInPath,
+        builder: (context, state) => const SignInScreen(),
+      ),
+      GoRoute(
+        path: accountPath,
+        builder: (context, state) => const AccountScreen(),
+      ),
+      GoRoute(
+        path: repositoriesPath,
+        builder: (context, state) => const RepositoriesScreen(),
+      ),
       GoRoute(
         path: '/',
         builder: (context, state) => const PullRequestListScreen(),
@@ -66,6 +98,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
-  ref.onDispose(router.dispose);
+  ref
+    // Only when it decides which screens can open, because this closes the ones
+    // on top.
+    ..listen(
+      sessionProvider.select((it) => (it.isSignedIn, it.needsRepositories)),
+      (_, _) => router.refresh(),
+    )
+    ..onDispose(router.dispose);
   return router;
 });

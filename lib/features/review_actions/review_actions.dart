@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models.dart';
 import '../../git_providers/git_provider.dart';
 import '../../git_providers/providers.dart';
+import '../../git_providers/session.dart';
 import '../comments/comments.dart';
 
 /// Approves, declines and merges a pull request. Its value is the approval that
@@ -23,9 +24,13 @@ final shownPullRequestProvider = Provider.autoDispose
     });
 
 /// Why the user declines a pull request, kept while the app runs.
-final declineReasonProvider = Provider.family<DeclineReason, PullRequestId>(
-  (_, _) => DeclineReason(),
-);
+final declineReasonProvider = Provider.family<DeclineReason, PullRequestId>((
+  ref,
+  _,
+) {
+  ref.watch(userIdProvider);
+  return DeclineReason();
+});
 
 class DeclineReason {
   String text = '';

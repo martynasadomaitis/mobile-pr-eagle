@@ -33,6 +33,7 @@ class CodeToolbar extends StatelessWidget {
     child: Toolbar(
       title: title,
       subtitle: subtitle,
+      shrinksTitle: true,
       secondRow: secondRow,
       actions: [
         // Comes and goes, so it must not move the other buttons.

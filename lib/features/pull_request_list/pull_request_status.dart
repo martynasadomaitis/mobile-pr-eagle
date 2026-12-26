@@ -6,12 +6,12 @@ import '../../core/models.dart';
 typedef StatusLabel = ({String text, Color color});
 
 /// The most urgent thing to know about an open pull request. [builds] is null
-/// until they have loaded, and so is the answer of [hasConflicts]. That one is
-/// asked only when nothing else stands in the way of merging.
+/// until they have loaded, and so is the answer of [mergeChecks]. That one is
+/// asked only when nothing is more urgent.
 StatusLabel pullRequestStatus(
   PullRequest pullRequest,
   List<BuildResult>? builds, {
-  required bool? Function() hasConflicts,
+  required MergeChecks? Function() mergeChecks,
 }) {
   bool anyBuild(BuildState state) =>
       builds?.any((b) => b.state == state) == true;
@@ -19,6 +19,9 @@ StatusLabel pullRequestStatus(
     return (text: 'Build failed', color: AppColors.removed);
   }
 
+  if (pullRequest.isDraft) {
+    return (text: 'Draft', color: AppColors.mutedInk);
+  }
   final mine = pullRequest.reviewers
       .where((reviewer) => reviewer.person.isMe)
       .firstOrNull
@@ -39,10 +42,12 @@ StatusLabel pullRequestStatus(
   }
 
   final approvals = pullRequest.approvals;
-  final missing = (pullRequest.approvalsNeeded ?? 1) - approvals;
+  final checks = mergeChecks();
+  final needed = checks?.approvalsNeeded;
+  final missing = (needed ?? 1) - approvals;
   if (missing > 0) {
     return (
-      text: pullRequest.approvalsNeeded == null
+      text: needed == null
           ? 'Waiting for approval'
           : 'Waiting for $missing approval${missing == 1 ? '' : 's'}',
       color: AppColors.mutedInk,
@@ -55,8 +60,10 @@ StatusLabel pullRequestStatus(
     return (text: 'Build stopped', color: AppColors.attention);
   }
   // Without the builds and the number of approvals, it may not be ready.
-  if (builds != null && pullRequest.approvalsNeeded != null) {
-    switch (hasConflicts()) {
+  if (builds != null && needed != null) {
+    switch (checks?.hasConflicts) {
+      case false when checks!.isBlocked:
+        return (text: 'Merge blocked', color: AppColors.attention);
       case false:
         return (text: 'Ready to merge', color: AppColors.added);
       case true:

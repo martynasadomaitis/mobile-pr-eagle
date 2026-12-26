@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/app.dart';
 
 import '../support/app.dart';
+import '../support/fake_bitbucket.dart';
 
 /// Compares screens with the images in `images/`. After an intended change, run
 /// `flutter test --update-goldens test/screens/images_test.dart` and look at
@@ -43,6 +44,29 @@ void main() {
       );
       await tester.pumpAndSettle();
       await expectImage('viewer_full');
+    });
+  }
+
+  for (final (shape, size) in [
+    ('portrait', portrait),
+    ('landscape', landscape),
+  ]) {
+    testWidgets('signing in in $shape', (tester) async {
+      Future<void> expectImage(String name) => expectLater(
+        find.byType(PrEagleApp),
+        matchesGoldenFile('images/${name}_$shape.png'),
+      );
+
+      await openBitbucket(tester, FakeBitbucket(), size: size);
+      await expectImage('sign_in');
+      await signIn(tester);
+      await tapText(tester, 'billing-web');
+      await tapText(tester, 'billing-api');
+      await expectImage('repositories');
+      await tapText(tester, 'Follow 2');
+      await tester.tap(find.byTooltip('Account'));
+      await tester.pumpAndSettle();
+      await expectImage('account');
     });
   }
 

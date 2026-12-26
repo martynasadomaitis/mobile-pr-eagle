@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
+import '../../app/widgets/ask.dart';
 import '../../app/widgets/load_error.dart';
 import '../../app/widgets/text_box.dart';
 import '../../app/widgets/toolbar.dart';
@@ -116,7 +117,8 @@ class _EditScreenState extends ConsumerState<EditScreen> {
   }
 
   /// Whether to keep what the user wrote, or null to go on writing.
-  Future<bool?> _askWhichToKeep() => _ask(
+  Future<bool?> _askWhichToKeep() => ask(
+    context,
     title: 'Someone else changed this',
     text:
         'The title or the description was changed while you were writing. '
@@ -127,7 +129,8 @@ class _EditScreenState extends ConsumerState<EditScreen> {
 
   Future<void> _askToLeave() async {
     final navigator = Navigator.of(context);
-    final leaves = await _ask(
+    final leaves = await ask(
+      context,
       title: 'Discard your changes?',
       text: 'The title and the description stay as they were.',
       no: 'Go on writing',
@@ -135,27 +138,6 @@ class _EditScreenState extends ConsumerState<EditScreen> {
     );
     if ((leaves ?? false) && mounted) navigator.pop();
   }
-
-  Future<bool?> _ask({
-    required String title,
-    required String text,
-    required String no,
-    required String yes,
-  }) => showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: Text(text),
-      actions: [
-        for (final (label, answer) in [(no, false), (yes, true)])
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.link),
-            onPressed: () => Navigator.pop(context, answer),
-            child: Text(label),
-          ),
-      ],
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {

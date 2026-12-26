@@ -3,13 +3,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/diff.dart';
 import '../core/highlight/highlighter.dart';
 import '../core/models.dart';
+import 'bitbucket/bitbucket_git_provider.dart';
 import 'demo/demo_git_provider.dart';
 import 'git_provider.dart';
+import 'session.dart';
 
-/// The Git site in use. Always the demo until Bitbucket is added (plan step 6).
-final gitProviderProvider = Provider<GitProvider>(
-  (ref) => DemoGitProvider(delay: const Duration(milliseconds: 400)),
-);
+/// The Git site in use. While nobody is signed in, its requests fail.
+final gitProviderProvider = Provider<GitProvider>((ref) {
+  if (ref.watch(sessionProvider.select((session) => session.isDemo))) {
+    return DemoGitProvider(delay: const Duration(milliseconds: 400));
+  }
+  final (me, repositories) = ref.watch(
+    sessionProvider.select(
+      (session) => (
+        session.account?.personId ?? '',
+        session.account?.repositories ?? const <String>[],
+      ),
+    ),
+  );
+  return BitbucketGitProvider(
+    ref.watch(bitbucketApiProvider),
+    me: me,
+    repositories: repositories,
+  );
+});
 
 /// Riverpod would retry failed requests by itself. That hides errors and uses
 /// up the request limit, so the user decides when to try again.
@@ -23,9 +40,13 @@ extension LoadedValue<T> on AsyncValue<T> {
   T? get current => hasFailed ? null : value;
 }
 
+/// The list of one Git site and user. After changing either, an old value must
+/// not show while loading, or when that fails.
+typedef PullRequestList = ({GitProvider from, PullRequestTab tab});
+
 final pullRequestsProvider =
-    FutureProvider.family<List<PullRequest>, PullRequestTab>(
-      (ref, tab) => ref.watch(gitProviderProvider).pullRequests(tab),
+    FutureProvider.family<List<PullRequest>, PullRequestList>(
+      (_, list) => list.from.pullRequests(list.tab),
     );
 
 final pullRequestProvider = FutureProvider.autoDispose
@@ -35,7 +56,7 @@ final pullRequestProvider = FutureProvider.autoDispose
       if (ref.mounted) {
         ref
           ..invalidate(buildsProvider(loaded.revision))
-          ..invalidate(hasConflictsProvider(id));
+          ..invalidate(mergeChecksProvider(id));
       }
       return loaded;
     });
@@ -50,10 +71,10 @@ final buildsProvider = FutureProvider.family<List<BuildResult>, Revision>(
   (ref, revision) => ref.watch(gitProviderProvider).builds(revision.id),
 );
 
-final hasConflictsProvider = FutureProvider.autoDispose
-    .family<bool, PullRequestId>(
-      (ref, id) => ref.watch(gitProviderProvider).hasConflicts(id),
-    );
+/// Load again together with the builds.
+final mergeChecksProvider = FutureProvider.family<MergeChecks, PullRequestId>(
+  (ref, id) => ref.watch(gitProviderProvider).mergeChecks(id),
+);
 
 /// The files at the commit that [pullRequestProvider] has, so that nobody
 /// marks a version as reviewed that the viewer did not show. Refresh that one to

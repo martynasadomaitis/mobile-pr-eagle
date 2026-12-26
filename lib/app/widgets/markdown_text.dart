@@ -26,7 +26,12 @@ class MarkdownText extends StatelessWidget {
     return MarkdownBody(
       data: source,
       blockSyntaxes: const [_HtmlAsText()],
-      inlineSyntaxes: [_HiddenComment()],
+      inlineSyntaxes: [
+        _Hidden(_comment),
+        _BitbucketEmoji(),
+        _Hidden(_attributes),
+        md.EmojiSyntax(),
+      ],
       onTapLink: (_, href, _) => unawaited(_open(context, href)),
       // Images on Bitbucket need the user's sign-in, so only their description
       // is shown.
@@ -120,9 +125,26 @@ class _HtmlAsText extends md.HtmlBlockSyntax {
 
 const _comment = r'<!--[\s\S]*?-->';
 
-/// Leaves out comments in the middle of a text.
-class _HiddenComment extends md.InlineSyntax {
-  _HiddenComment() : super(_comment);
+/// Bitbucket adds these to emoji, images and links, such as
+/// `![](logo.png){: data-layout='center' }`.
+const _attributes = r'\{: ?data-[^}]*\}';
+
+/// Shows `:fingers_crossed:{: data-emoji-id='1f91e' data-emoji-text='🤞' }` as
+/// 🤞. Bitbucket also writes just the code, which [md.EmojiSyntax] shows.
+class _BitbucketEmoji extends md.InlineSyntax {
+  _BitbucketEmoji()
+    : super(r":[^\s:]+:\{:[^}]*data-emoji-text='([^'}]*)'[^}]*\}");
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Text(match[1]!));
+    return true;
+  }
+}
+
+/// Leaves out something in the middle of a text.
+class _Hidden extends md.InlineSyntax {
+  _Hidden(super.pattern);
 
   @override
   bool onMatch(md.InlineParser parser, Match match) => true;

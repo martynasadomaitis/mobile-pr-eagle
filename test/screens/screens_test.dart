@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pr_eagle/app/widgets/change_counts.dart';
 import 'package:pr_eagle/app/theme.dart';
 import 'package:pr_eagle/app/widgets/avatar.dart';
 import 'package:pr_eagle/app/widgets/markdown_text.dart';
@@ -21,7 +22,11 @@ class _FlakyProvider extends DemoGitProvider {
   bool conflicts = false;
 
   @override
-  Future<bool> hasConflicts(PullRequestId id) async => conflicts;
+  Future<MergeChecks> mergeChecks(PullRequestId id) async => (
+    approvalsNeeded: (await super.mergeChecks(id)).approvalsNeeded,
+    hasConflicts: conflicts,
+    isBlocked: false,
+  );
 
   static const _offline = GitException(GitFailure.offline);
 
@@ -266,6 +271,24 @@ void main() {
       expect(find.text('See  it'), findsOne);
     });
 
+    testWidgets("Bitbucket's codes for emoji are shown as emoji", (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MarkdownText(
+              "Hi :tada: :fingers_crossed:{: data-emoji-id='1f91e' "
+              "data-emoji-text='🤞' } at 10:30:45 "
+              "[here](https://example.com){: data-inline-card='' } "
+              '`:tada:` {a: b}',
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Hi 🎉 🤞 at 10:30:45 here :tada: {a: b}'), findsOne);
+    });
+
     testWidgets('list numbers stay on one line in large text', (tester) async {
       final list = [for (var i = 1; i < 12; i++) '$i. x'].join('\n');
       await tester.pumpWidget(
@@ -314,6 +337,79 @@ void main() {
       expect(find.text('webhooks.md'), findsOne);
       await tapText(tester, 'src');
       expect(backoff, findsOne);
+    });
+
+    testWidgets('the whole tree scrolls sideways when a name is too long', (
+      tester,
+    ) async {
+      await openApp(tester);
+      await openFiles(tester);
+      final tree = find.byType(ListView).last;
+      final name = find.text('deliver.ts');
+      final start = tester.getRect(name);
+      await tester.drag(tree, const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(name), start);
+
+      // On a very narrow screen it does not fit.
+      tester.view.physicalSize = const Size(220, 844);
+      await tester.pumpAndSettle();
+      final checkbox = tester.getRect(find.byType(Checkbox).first);
+      final folder = tester.getRect(find.text('test/webhooks'));
+      await tester.drag(tree, const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      final moved = start.left - tester.getRect(name).left;
+      expect(moved, greaterThan(20));
+      expect(
+        folder.left - tester.getRect(find.text('test/webhooks')).left,
+        moved,
+      );
+      expect(tester.getRect(find.byType(Checkbox).first), checkbox);
+      // The longest name shows up to its end, beside its line counts.
+      final longest = find.text('deliver.test.ts');
+      final row = find.ancestor(of: longest, matching: find.byType(InkWell));
+      final counts = find.descendant(
+        of: row.first,
+        matching: find.byType(CommentCount),
+      );
+      expect(
+        tester.getRect(longest).right,
+        lessThan(tester.getRect(counts).left),
+      );
+
+      // Names can still be tapped, and a search starts at their start.
+      await tester.enterText(find.byType(TextField), 'types');
+      await tester.pumpAndSettle();
+      expect(tester.getRect(fileRow('types.ts')).left, greaterThan(0));
+    });
+
+    testWidgets('the tree stays in view when its longest name goes away', (
+      tester,
+    ) async {
+      await openApp(tester, size: const Size(260, 844));
+      await openFiles(tester);
+      final tree = find.byType(ListView).last;
+      final place = tester.getRect(tree);
+      final docs = tester.getRect(find.text('docs'));
+      Future<void> scroll() async {
+        await tester.drag(tree, const Offset(-600, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.text('docs')).left, lessThan(docs.left));
+      }
+
+      await scroll();
+      // Everything that is left fits.
+      await tapText(tester, 'test/webhooks');
+      await tapText(tester, 'src');
+      expect(tester.getRect(tree), place);
+      expect(tester.getRect(find.text('docs')), docs);
+
+      await tapText(tester, 'src');
+      await tapText(tester, 'test/webhooks');
+      await scroll();
+      tester.view.physicalSize = const Size(844, 260);
+      await tester.pump();
+      expect(tester.getRect(tree).left, 0);
     });
 
     testWidgets('search shows a flat list with folders', (tester) async {

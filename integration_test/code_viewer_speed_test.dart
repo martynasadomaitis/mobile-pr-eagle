@@ -7,6 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:pr_eagle/app/app.dart';
 import 'package:pr_eagle/core/highlight/highlighter.dart';
 import 'package:pr_eagle/features/code_viewer/code_view.dart';
+import 'package:pr_eagle/git_providers/session.dart';
 
 /// Measures frame times on a 5,000-line file. Run it in profile mode:
 /// flutter drive --profile --driver=test_driver/integration_test.dart
@@ -16,7 +17,16 @@ void main() {
     ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('scrolls, zooms and selects smoothly', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: PrEagleApp()));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWithBuild(
+            (_, _) => const Session(isDemo: true),
+          ),
+        ],
+        child: const PrEagleApp(),
+      ),
+    );
     await tester.pumpAndSettle();
     Future<void> tap(Finder target) async {
       for (var i = 0; i < 100 && target.evaluate().isEmpty; i++) {

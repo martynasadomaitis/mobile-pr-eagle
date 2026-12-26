@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/diff.dart';
 
-export '../../core/diff.dart' show LineKind;
+export '../../core/diff.dart' show LineKind, TextPart;
 
 /// A coloured part of a line. Offsets count characters of the source text.
 class CodeSpan {
@@ -24,6 +24,7 @@ class CodeLine {
     this.spans = const [],
     this.removedAbove = false,
     this.removedBelow = false,
+    this.findNewParts,
   });
 
   static const _tabWidth = 4;
@@ -37,6 +38,12 @@ class CodeLine {
   /// Whether lines that are not shown were removed next to this one.
   final bool removedAbove;
   final bool removedBelow;
+
+  /// Finds [newParts]. It takes some time, so only lines on screen need it.
+  final List<TextPart> Function()? findNewParts;
+
+  /// What is new inside this line, if it replaced a similar one.
+  late final List<TextPart> newParts = findNewParts?.call() ?? const [];
 
   bool get isChanged =>
       kind != LineKind.context || removedAbove || removedBelow;

@@ -6,10 +6,10 @@
 
 ## Implementation
 
-Built for everything except signing in.
+Built.
 
 - `DemoGitProvider` implements the same `GitProvider` interface as Bitbucket, so screens run unchanged. It keeps everything in memory and never uses the network.
-- The app always uses it until Bitbucket is added. After that, "Use demo data" on the sign-in screen opens it, in development builds only.
+- "Use demo data" on the sign-in screen opens it, in development builds only. The account screen has "Leave the demo", and so does restarting the app.
 - Actions work: comments, approvals, edits, declining and merging change the data. Restarting the app resets it. Like Bitbucket can, it refuses to merge when approvals are missing or there are conflicts.
 - The pull requests from the design are included, such as `billing-api #482`. Others cover difficult cases:
   - no reviewers, no description, no builds and no changed files
@@ -20,4 +20,4 @@ Built for everything except signing in.
   - 100 comments with a long thread, comments with wide tables and code, and outdated and deleted comments, comments on removed lines and on a whole file
 - `billing-api #482` has files written by hand. The others are generated from their number of added and removed lines (`demo_files.dart`). Each file is stored once, as lines with a space, plus or minus, so its diff, content and counts always agree.
 - The bug button above the list opens the demo options: slow responses, no pull requests, or making the next request fail as offline, signed out, no permission, not found, conflict or rate limited. With "Merge queue" on, merging takes 5 seconds, as in a queue.
-- Automated screen tests use the same data with no delay. The tests in `test/git_providers/git_provider_tests.dart` will also run against the Bitbucket client, so the two behave alike.
+- Automated screen tests use the same data with no delay. The tests in `test/git_providers/git_provider_tests.dart` also run against the Bitbucket client, so the two behave alike. For that, `FakeBitbucket` answers requests like Bitbucket does, with the data of the demo.

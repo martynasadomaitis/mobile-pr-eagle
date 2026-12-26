@@ -44,10 +44,17 @@ class _Provider extends DemoGitProvider {
     PullRequestId id,
     String text, {
     CommentPlace? place,
+    String? commit,
     String? replyTo,
   }) => _send(
     'add $text',
-    () => super.addComment(id, text, place: place, replyTo: replyTo),
+    () => super.addComment(
+      id,
+      text,
+      place: place,
+      commit: commit,
+      replyTo: replyTo,
+    ),
   );
 
   @override

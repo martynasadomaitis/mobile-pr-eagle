@@ -129,6 +129,20 @@ void main() {
     expect(page.gaps.keys, [-1, 4, 7]);
   });
 
+  test('both diffs tell what is new inside a line, whatever is beside it', () {
+    final diff = FileDiff.parse('@@ -1,2 +1,3 @@\n-a = 1;\n b\n+c\n+a = 2;\n');
+    expect(diff.newPartsOf(diff.blocks.single.lines.last), isEmpty);
+
+    final change = FileDiff.parse(
+      '@@ -1 +1,2 @@\n-\uFEFFretries = 1;\n+\uFEFFa comment\n+retries = 2;\n',
+    );
+    for (final page in [unifiedPage(change), sideBySidePage(change)]) {
+      expect(page.lines.last!.newParts, [(start: 10, end: 11)]);
+      expect(page.lines[page.lines.length - 2]!.newParts, isEmpty);
+    }
+    expect(unifiedPage(change).lines.first!.newParts, isEmpty);
+  });
+
   test('the full file marks added lines and where lines were removed', () {
     final page = fullPage(diff, content);
     expect(page.lines, hasLength(100));

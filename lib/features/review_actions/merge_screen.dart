@@ -305,9 +305,13 @@ class _Summary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final PullRequest(:approvals, :state) = pullRequest;
-    final needed = pullRequest.approvalsNeeded ?? 0;
+    // Nobody checks this any more once it is merged or declined.
+    final loading = state == PullRequestState.open
+        ? ref.watch(mergeChecksProvider(pullRequest.id))
+        : null;
+    final checks = loading?.current;
+    final needed = checks?.approvalsNeeded ?? 0;
     final builds = ref.watch(buildsProvider(pullRequest.revision));
-    final conflicts = ref.watch(hasConflictsProvider(pullRequest.id));
     bool anyBuild(BuildState state) =>
         builds.current?.any((build) => build.state == state) ?? false;
     const good = AppColors.added, bad = AppColors.removed;
@@ -332,14 +336,17 @@ class _Summary extends ConsumerWidget {
         _ when anyBuild(BuildState.stopped) => ('Build stopped', unsure),
         _ => ('Build passed', good),
       },
-      switch (conflicts.current) {
-        null => (
-          conflicts.hasFailed ? 'Conflicts unknown' : 'Conflicts…',
-          plain,
-        ),
-        true => ('Merge conflicts', bad),
-        false => ('No conflicts', good),
-      },
+      if (loading != null)
+        switch (checks?.hasConflicts) {
+          null when checks == null && !loading.hasFailed => (
+            'Conflicts…',
+            plain,
+          ),
+          null => ('Conflicts unknown', plain),
+          true => ('Merge conflicts', bad),
+          false => ('No conflicts', good),
+        },
+      if (checks?.isBlocked ?? false) ('Blocked by a merge rule', bad),
     ];
     return _Section(
       children: [

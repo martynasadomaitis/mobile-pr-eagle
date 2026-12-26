@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../app/widgets/avatar.dart';
 import '../../app/widgets/change_counts.dart';
 import '../../app/widgets/dark_header.dart';
+import '../../app/widgets/eagle.dart';
 import '../../app/widgets/ends.dart';
 import '../../app/widgets/load_error.dart';
 import '../../core/age.dart';
@@ -96,7 +97,10 @@ class _Header extends ConsumerWidget {
           for (final each in PullRequestTab.values)
             _TabPill(
               label: each.label,
-              count: ref.watch(pullRequestsProvider(each)).value?.length,
+              count: ref
+                  .watch(pullRequestsProvider((from: provider, tab: each)))
+                  .value
+                  ?.length,
               selected: each == tab,
               onTap: () => onTab(each),
             ),
@@ -117,6 +121,13 @@ class _Header extends ConsumerWidget {
         tooltip: query == null ? 'Search pull requests' : 'Close search',
         onPressed: () => onQuery(query == null ? '' : null),
       ),
+      if (query == null)
+        IconButton(
+          icon: const Icon(Icons.account_circle_outlined),
+          color: AppColors.surface,
+          tooltip: 'Account',
+          onPressed: () => context.push(accountPath),
+        ),
     ];
     return DarkHeader(
       child: Padding(
@@ -131,7 +142,7 @@ class _Header extends ConsumerWidget {
                 else if (compact)
                   Expanded(child: tabs)
                 else ...[
-                  const CustomPaint(size: Size.square(22), painter: _Eagle()),
+                  const Eagle(size: 22),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -238,7 +249,8 @@ class _PullRequests extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final loaded = ref.watch(pullRequestsProvider(tab));
+    final from = ref.watch(gitProviderProvider);
+    final loaded = ref.watch(pullRequestsProvider((from: from, tab: tab)));
     final all = loaded.value;
     if (all == null) {
       return loaded.hasFailed
@@ -256,7 +268,7 @@ class _PullRequests extends ConsumerWidget {
       onRefresh: () => refreshOrTell(context, () {
         ref
           ..invalidate(buildsProvider)
-          ..invalidate(hasConflictsProvider);
+          ..invalidate(mergeChecksProvider);
         for (final pullRequest in all) {
           final lines = lineCountsProvider(pullRequest.revision);
           if (ref.read(lines.exists) && ref.read(lines).hasError) {
@@ -265,7 +277,7 @@ class _PullRequests extends ConsumerWidget {
         }
         return Future.wait([
           for (final each in {tab, ...PullRequestTab.values})
-            ref.refresh(pullRequestsProvider(each).future),
+            ref.refresh(pullRequestsProvider((from: from, tab: each)).future),
         ]);
       }),
       child: shown.isEmpty
@@ -327,8 +339,7 @@ class _PullRequestRow extends ConsumerWidget {
     final status = pullRequestStatus(
       pullRequest,
       ref.watch(buildsProvider(revision)).current,
-      hasConflicts: () =>
-          ref.watch(hasConflictsProvider(pullRequest.id)).current,
+      mergeChecks: () => ref.watch(mergeChecksProvider(pullRequest.id)).current,
     );
     const muted = TextStyle(fontSize: 13, color: AppColors.mutedInk);
     return MergeSemantics(
@@ -390,43 +401,4 @@ class _PullRequestRow extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// The eagle's head from the design, drawn on a 24 by 24 grid.
-class _Eagle extends CustomPainter {
-  const _Eagle();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 24);
-    final paint = Paint()..color = AppColors.surface;
-    canvas.drawPath(
-      Path()
-        ..moveTo(3, 13)
-        ..cubicTo(3, 7, 8, 3, 14, 4)
-        ..relativeCubicTo(4, 0.6, 7, 4, 7, 8)
-        ..relativeLineTo(-4, -1.5)
-        ..relativeCubicTo(-1, 3, -3, 4, -3, 8.5)
-        ..lineTo(6, 19)
-        ..relativeCubicTo(-2, -1.5, -3, -3.5, -3, -6)
-        ..close(),
-      paint,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(16, 7.5)
-        ..relativeCubicTo(3, 0.3, 5, 2.2, 5, 6)
-        ..relativeLineTo(-4.5, -3)
-        ..close(),
-      paint..color = AppColors.beak,
-    );
-    canvas.drawCircle(
-      const Offset(12.5, 8.5),
-      1.2,
-      paint..color = AppColors.ink,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Eagle oldDelegate) => false;
 }

@@ -45,7 +45,7 @@ void gitProviderTests(GitProvider Function() create) {
         expect(file.oldPath != null, file.change == FileChange.renamed);
       }
       await provider.builds(id);
-      await provider.hasConflicts(id);
+      await provider.mergeChecks(id);
     }
   });
 
@@ -120,7 +120,12 @@ void gitProviderTests(GitProvider Function() create) {
     final path = (await provider.changedFiles(revision)).first.path;
     final place = (path: path, lines: (side: FileSide.now, first: 1, last: 2));
 
-    final first = await provider.addComment(id, 'One', place: place);
+    final first = await provider.addComment(
+      id,
+      'One',
+      place: place,
+      commit: revision.commit,
+    );
     expect((first.text, first.place, first.author.isMe), ('One', place, true));
     final reply = await provider.addComment(id, 'Two', replyTo: first.id);
     expect((reply.replyTo, reply.place), (first.id, place));
@@ -134,6 +139,10 @@ void gitProviderTests(GitProvider Function() create) {
     )).where((c) => c.id == comment.id).firstOrNull;
     expect((await find(general))!.text, 'Three!');
 
+    await expectLater(
+      provider.addComment(id, 'Late', place: place, commit: 'another'),
+      throwsGitFailure(GitFailure.conflict),
+    );
     // A comment with replies stays, without its text.
     await provider.deleteComment(id, first.id);
     expect((await find(first))!.isDeleted, isTrue);
@@ -204,7 +213,7 @@ void gitProviderTests(GitProvider Function() create) {
     var merged = 0, refused = 0;
     for (final listed in await provider.pullRequests(PullRequestTab.all)) {
       expect(listed.mergeStrategies, isNotEmpty);
-      final conflicts = await provider.hasConflicts(listed.id);
+      final checks = await provider.mergeChecks(listed.id);
       Object? error;
       try {
         await provider.merge(listed.id, (
@@ -217,7 +226,7 @@ void gitProviderTests(GitProvider Function() create) {
         expect(refusal.failure, GitFailure.refused);
         expect(refusal.reason, isNotEmpty);
       }
-      if (conflicts) expect(error, isNotNull);
+      if (checks.hasConflicts!) expect(error, isNotNull);
       error == null ? merged++ : refused++;
       expect(
         (await provider.pullRequest(listed.id)).state,

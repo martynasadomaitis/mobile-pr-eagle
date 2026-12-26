@@ -1,6 +1,7 @@
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/theme.dart';
@@ -68,6 +69,120 @@ void main() {
     await tester.pump();
     return (a, b);
   }
+
+  testWidgets('the toolbar makes a long file name smaller, up to a point', (
+    tester,
+  ) async {
+    Future<(double, bool)> titleOf(String title) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: CodeToolbar(
+                title: title,
+                controller: CodeViewController(),
+              ),
+            ),
+          ),
+        ),
+      );
+      final text = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(title), matching: find.byType(RichText)),
+      );
+      return (text.text.style!.fontSize!, text.didExceedMaxLines);
+    }
+
+    // Letters are as wide as the text size here, and there is room for 204.
+    expect(await titleOf('main.dart'), (15, false));
+    final (size, isCut) = await titleOf('sixteen_long.dart');
+    expect(size, inExclusiveRange(11, 15));
+    expect(isCut, isFalse);
+    expect(await titleOf('a_much_longer_name_of_a_file.dart'), (11, true));
+  });
+
+  testWidgets('a smaller file name is not cut off when it could fit', (
+    tester,
+  ) async {
+    const title = 'deliver_webhook.test.ts';
+    for (final isBold in [false, true]) {
+      final sizes = <double>{};
+      for (var width = 340.0; width < 470; width += 3) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: MediaQuery(
+              data: MediaQueryData(boldText: isBold),
+              child: Align(
+                child: SizedBox(
+                  width: width,
+                  child: CodeToolbar(
+                    title: title,
+                    controller: CodeViewController(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final text = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(title),
+            matching: find.byType(RichText),
+          ),
+        );
+        final size = text.text.style!.fontSize!;
+        sizes.add(size);
+        if (size > 11) {
+          expect(text.didExceedMaxLines, isFalse, reason: '$width $isBold');
+        }
+      }
+      expect(sizes, hasLength(9));
+    }
+  });
+
+  testWidgets('what is new inside an added line has a stronger colour', (
+    tester,
+  ) async {
+    CodeLine line(LineKind kind) => CodeLine(
+      '\ta = 5;',
+      number: 1,
+      kind: kind,
+      findNewParts: () => [(start: 5, end: 6)],
+    );
+    await open(tester, [line(LineKind.added), line(LineKind.context)]);
+    await tester.pumpAndSettle();
+    final view = tester.getRect(find.byType(CodeView));
+    final row = tester.getRect(paintedLine(0));
+    final painter =
+        tester.widget<CustomPaint>(paintedLine(0)).painter! as CodeRowPainter;
+    final metrics = painter.cache.metrics;
+    // Near the top left corner of a character, where no letter is drawn.
+    Offset at(int column, {int line = 0}) =>
+        row.topLeft +
+        Offset(metrics.gutterWidth + column * metrics.charWidth, 0) +
+        Offset(1, 1 + line * row.height);
+    final image = await tester.runAsync(
+      () => captureImage(tester.element(find.byType(CodeView))),
+    );
+    final pixels = await tester.runAsync(() => image!.toByteData());
+    final width = image!.width;
+    image.dispose();
+    Color colorAt(Offset place) {
+      final at = place - view.topLeft;
+      final rgba = pixels!.getUint32(
+        (at.dy.floor() * width + at.dx.floor()) * 4,
+      );
+      return Color((rgba & 0xFF) << 24 | rgba >> 8);
+    }
+
+    // The tab takes four columns, so the 5 is in the ninth.
+    expect(colorAt(at(8)), CodeColors.newPart);
+    expect(colorAt(at(7)), AppColors.addedGround);
+    expect(colorAt(at(9)), AppColors.addedGround);
+    expect(colorAt(at(8, line: 1)), AppColors.surface);
+  });
 
   testWidgets('a long press selects a word and offers to copy it', (
     tester,

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../app/theme.dart';
 import '../../app/widgets/scroll_to_show.dart';
+import '../../app/widgets/sideways.dart';
 import 'change_track.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
@@ -1520,7 +1521,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
                                 child: _ReportHeight(
                                   onHeight: (h) =>
                                       _onInsetHeight(segment.last, h),
-                                  child: _StickyLeft(
+                                  child: StickyLeft(
                                     scroll: _scrollX,
                                     width: viewportWidth,
                                     child: segment.inset!,
@@ -1698,8 +1699,7 @@ class _PinchAwarePhysics extends ScrollPhysics {
       isPinching() ? null : super.createBallisticSimulation(position, velocity);
 }
 
-/// Always there when lines are wider than the screen. Stays above the bar at
-/// the bottom.
+/// Stays above the bar at the bottom.
 class _SidewaysScrollbar extends StatelessWidget {
   const _SidewaysScrollbar({
     required this.controller,
@@ -1717,18 +1717,9 @@ class _SidewaysScrollbar extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([controller]),
     child: child,
-    builder: (_, child) => RawScrollbar(
-      controller: scroll,
-      thumbVisibility: true,
-      interactive: false,
-      thumbColor: AppColors.ink.withAlpha(0x80),
-      radius: const Radius.circular(2),
-      thickness: 4,
-      crossAxisMargin: 2,
-      mainAxisMargin: 2,
-      padding: EdgeInsets.only(
-        bottom: controller?.toolbarVisible ?? false ? bottomInset : 0,
-      ),
+    builder: (_, child) => SidewaysScrollbar(
+      scroll: scroll,
+      bottomInset: controller?.toolbarVisible ?? false ? bottomInset : 0,
       child: child!,
     ),
   );
@@ -1815,32 +1806,6 @@ class _RenderSharedTouch extends RenderProxyBox {
     // Lets the search for what was touched go on.
     return false;
   }
-}
-
-/// Keeps a widget in view while the code scrolls sideways.
-class _StickyLeft extends StatelessWidget {
-  const _StickyLeft({
-    required this.scroll,
-    required this.width,
-    required this.child,
-  });
-
-  final ScrollController scroll;
-  final double width;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: scroll,
-    builder: (_, child) => Transform.translate(
-      offset: Offset(scroll.hasClients ? scroll.offset : 0, 0),
-      child: child,
-    ),
-    child: Align(
-      alignment: Alignment.topLeft,
-      child: SizedBox(width: width, child: child),
-    ),
-  );
 }
 
 /// Moves the border between the old and the new lines when dragged sideways.

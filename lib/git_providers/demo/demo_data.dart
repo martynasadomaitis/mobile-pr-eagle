@@ -11,6 +11,7 @@ class DemoPullRequest {
     required this.pullRequest,
     this.files = const [],
     this.builds = const [BuildResult('Build #1907', BuildState.passed)],
+    this.approvalsNeeded = 2,
     this.hasConflicts = false,
     this.comments = generatedComments,
   });
@@ -18,6 +19,7 @@ class DemoPullRequest {
   final PullRequest pullRequest;
   final List<DemoFile> files;
   final List<BuildResult> builds;
+  final int? approvalsNeeded;
   final bool hasConflicts;
 
   /// Finds places for comments, which takes a while in a long file.
@@ -38,7 +40,6 @@ List<DemoPullRequest> buildDemoData(DateTime now) {
     required String branch,
     List<Reviewer> reviewers = const [],
     String description = '',
-    int? approvalsNeeded = 2,
     int comments = 0,
     List<MergeStrategy> strategies = const [
       MergeStrategy.squash,
@@ -55,7 +56,6 @@ List<DemoPullRequest> buildDemoData(DateTime now) {
     destinationBranch: 'main',
     commit: 'c0ffee$number',
     reviewers: reviewers,
-    approvalsNeeded: approvalsNeeded,
     commentCount: comments,
     mergeStrategies: strategies,
     deletesSourceBranch: true,
@@ -277,6 +277,7 @@ const byRate = groupBy(lines, (line) => line.vatRate);
       ],
     ),
     DemoPullRequest(
+      approvalsNeeded: null,
       pullRequest: pullRequest(
         'design-system',
         1204,
@@ -287,7 +288,6 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         age: const Duration(days: 12),
         branch: 'feature/rename-all-icons-to-match-the-shared-design-library',
         reviewers: const [Reviewer(longName, _approved), Reviewer(me)],
-        approvalsNeeded: null,
         comments: 100,
       ),
       files: [
@@ -324,6 +324,7 @@ const byRate = groupBy(lines, (line) => line.vatRate);
       hasConflicts: true,
     ),
     DemoPullRequest(
+      approvalsNeeded: 0,
       pullRequest: pullRequest(
         'reports',
         95,
@@ -331,7 +332,6 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         by: me,
         age: const Duration(days: 45),
         branch: 'feature/nightly',
-        approvalsNeeded: 0,
         strategies: MergeStrategy.values,
       ),
       builds: const [],

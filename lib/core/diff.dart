@@ -1,3 +1,7 @@
+import 'line_changes.dart';
+
+export 'line_changes.dart' show TextPart;
+
 enum LineKind { context, added, removed }
 
 /// One line of a diff.
@@ -42,7 +46,7 @@ class DiffBlock {
 
 /// What changed in one file.
 class FileDiff {
-  const FileDiff(this.blocks, {this.isBinary = false});
+  FileDiff(this.blocks, {this.isBinary = false});
 
   /// In the order of the file. Empty when only the name changed.
   final List<DiffBlock> blocks;
@@ -134,6 +138,53 @@ class FileDiff {
         endsFile: true,
       ),
     );
+  }
+
+  /// The changes that added lines belong to, and their place in them.
+  late final Map<DiffLine, (Replacement, int)> _replacements = _pairUp();
+
+  Map<DiffLine, (Replacement, int)> _pairUp() {
+    final found = <DiffLine, (Replacement, int)>{};
+    final removed = <String>[], added = <DiffLine>[];
+    void end() {
+      if (removed.isNotEmpty && added.isNotEmpty) {
+        final change = Replacement(
+          [...removed],
+          [for (final line in added) line.text],
+        );
+        for (final (index, line) in added.indexed) {
+          found[line] = (change, index);
+        }
+      }
+      removed.clear();
+      added.clear();
+    }
+
+    for (final block in blocks) {
+      for (final line in block.lines) {
+        switch (line.kind) {
+          case LineKind.context:
+            end();
+          case LineKind.removed:
+            // These replace something else than the lines added so far.
+            if (added.isNotEmpty) end();
+            removed.add(line.text);
+          case LineKind.added:
+            added.add(line);
+        }
+      }
+      end();
+    }
+    return found;
+  }
+
+  /// What is new inside an added line that replaced a similar one. Empty when
+  /// all of it is new.
+  List<TextPart> newPartsOf(DiffLine line) {
+    final place = _replacements[line];
+    if (place == null) return const [];
+    final (change, index) = place;
+    return change.newPartsOf(index);
   }
 
   /// The number of an old line in the changed file. A removed line gives the

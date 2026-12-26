@@ -65,8 +65,8 @@ class PullRequest {
     required this.commit,
     this.description = '',
     this.state = PullRequestState.open,
+    this.isDraft = false,
     this.reviewers = const [],
-    this.approvalsNeeded,
     this.commentCount = 0,
     this.mergeStrategies = const [MergeStrategy.mergeCommit],
     this.deletesSourceBranch = false,
@@ -80,6 +80,9 @@ class PullRequest {
   final Person author;
   final DateTime createdOn;
   final PullRequestState state;
+
+  /// Whether the author has not asked for a review yet.
+  final bool isDraft;
   final String sourceBranch;
   final String destinationBranch;
 
@@ -87,8 +90,6 @@ class PullRequest {
   final String commit;
   final List<Reviewer> reviewers;
 
-  /// How many approvals merging needs, or null when that is not known.
-  final int? approvalsNeeded;
   final int commentCount;
 
   /// The ones that the destination branch allows, with its default first.
@@ -141,11 +142,11 @@ class PullRequest {
     author: author,
     createdOn: createdOn,
     state: state ?? this.state,
+    isDraft: isDraft,
     sourceBranch: sourceBranch,
     destinationBranch: destinationBranch,
     commit: commit,
     reviewers: reviewers ?? this.reviewers,
-    approvalsNeeded: approvalsNeeded,
     commentCount: commentCount ?? this.commentCount,
     mergeStrategies: mergeStrategies,
     deletesSourceBranch: deletesSourceBranch,
@@ -161,6 +162,15 @@ LineCounts totalLines(List<ChangedFile> files) => files.fold(
     removed: sum.removed + file.lines.removed,
   ),
 );
+
+/// What merging needs. Null stands for what the Git site does not know.
+typedef MergeChecks = ({
+  int? approvalsNeeded,
+  bool? hasConflicts,
+
+  /// Whether another rule is not met, such as one about open tasks.
+  bool isBlocked,
+});
 
 enum BuildState { running, passed, failed, stopped }
 
@@ -257,14 +267,19 @@ class Comment {
   /// Deleted comments are still there while they have replies.
   final bool isDeleted;
 
-  Comment copyWith({String? text, bool? isDeleted}) => Comment(
+  Comment copyWith({
+    String? text,
+    CommentPlace? place,
+    bool? isOutdated,
+    bool? isDeleted,
+  }) => Comment(
     id: id,
     author: author,
     createdOn: createdOn,
     text: text ?? this.text,
     replyTo: replyTo,
-    place: place,
-    isOutdated: isOutdated,
+    place: place ?? this.place,
+    isOutdated: isOutdated ?? this.isOutdated,
     isDeleted: isDeleted ?? this.isDeleted,
   );
 }

@@ -68,8 +68,14 @@ class DemoGitProvider implements GitProvider {
       _respond(() => _demo(id).builds);
 
   @override
-  Future<bool> hasConflicts(PullRequestId id) =>
-      _respond(() => _demo(id).hasConflicts);
+  Future<MergeChecks> mergeChecks(PullRequestId id) => _respond(() {
+    final DemoPullRequest(:approvalsNeeded, :hasConflicts) = _demo(id);
+    return (
+      approvalsNeeded: approvalsNeeded,
+      hasConflicts: hasConflicts,
+      isBlocked: false,
+    );
+  });
 
   @override
   Future<List<ChangedFile>> changedFiles(Revision revision) =>
@@ -97,8 +103,10 @@ class DemoGitProvider implements GitProvider {
     PullRequestId id,
     String text, {
     CommentPlace? place,
+    String? commit,
     String? replyTo,
   }) => _respond(() {
+    if (commit != null && commit != _current(id).commit) throw newCommits;
     final parent = replyTo == null
         ? null
         // Also one that was deleted, while it has other replies.
@@ -160,33 +168,32 @@ class DemoGitProvider implements GitProvider {
   });
 
   @override
-  Future<MergeResult> merge(
-    PullRequestId id,
-    MergeChoices choices,
-  ) => _respond(() {
-    final pullRequest = _findOpen(id);
-    final missing = (pullRequest.approvalsNeeded ?? 0) - pullRequest.approvals;
-    if (_demo(id).hasConflicts) {
-      throw const GitException(
-        GitFailure.refused,
-        'There are merge conflicts. Resolve them before merging.',
-      );
-    }
-    if (missing > 0) {
-      throw GitException(
-        GitFailure.refused,
-        missing == 1
-            ? '1 more approval is needed before merging.'
-            : '$missing more approvals are needed before merging.',
-      );
-    }
-    if (hasMergeQueue) {
-      _mergesAt[id] = DateTime.now().add(queueTime);
-      return MergeResult.queued;
-    }
-    _pullRequests[id] = pullRequest.copyWith(state: PullRequestState.merged);
-    return MergeResult.merged;
-  });
+  Future<MergeResult> merge(PullRequestId id, MergeChoices choices) => _respond(
+    () {
+      final pullRequest = _findOpen(id);
+      final missing = (_demo(id).approvalsNeeded ?? 0) - pullRequest.approvals;
+      if (_demo(id).hasConflicts) {
+        throw const GitException(
+          GitFailure.refused,
+          'There are merge conflicts. Resolve them before merging.',
+        );
+      }
+      if (missing > 0) {
+        throw GitException(
+          GitFailure.refused,
+          missing == 1
+              ? '1 more approval is needed before merging.'
+              : '$missing more approvals are needed before merging.',
+        );
+      }
+      if (hasMergeQueue) {
+        _mergesAt[id] = DateTime.now().add(queueTime);
+        return MergeResult.queued;
+      }
+      _pullRequests[id] = pullRequest.copyWith(state: PullRequestState.merged);
+      return MergeResult.merged;
+    },
+  );
 
   @override
   Future<void> editPullRequest(

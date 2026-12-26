@@ -7,7 +7,7 @@
 
 ## Implementation
 
-Built on demo data. The Bitbucket requests below are planned.
+Built. Sending comments to Bitbucket is not yet checked with a real token.
 
 **Where they show**
 
@@ -25,9 +25,12 @@ Built on demo data. The Bitbucket requests below are planned.
 - A new or changed comment shows at once. If sending fails, it stays with the reason and Try again, Edit and Discard. It also stays after leaving the pull request. When only the answer got lost, Try again can post it twice.
 - Deleting hides the comment and shows Undo for 5 seconds. The request is sent when that message goes away, or when the user leaves the app. A deleted comment with replies stays as "This comment was deleted."
 - While a comment is being changed, its other buttons are hidden. If it is deleted elsewhere, the text field closes unless the text was already changed.
+- Before a comment on a line is sent, the app checks that there are no newer commits, because it could end up at other code. If there are, it loads them and asks to look again before trying once more.
 - Unsent text and comments that failed are kept while the app runs. Cancel discards the text.
 
 **How it works**
 
 - `commentsProvider` holds what the Git site has, and `pendingCommentsProvider` what the user is doing. `buildThreads` puts them together, so a failed change never damages loaded data.
-- Bitbucket uses `/pullrequests/{id}/comments`. `inline.path` with `inline.to` marks a new line and `inline.from` an old one, and `start_to` or `start_from` the first of several. Replies set `parent.id`.
+- Bitbucket uses `/pullrequests/{id}/comments`. `inline.path` with `inline.to` marks a new line and `inline.from` an old one, and `start_to` or `start_from` the first of several. Replies set `parent.id`, and are shown at the place of the comment they answer.
+- Bitbucket says which comments are outdated. Deleted comments without replies are left out, and so are the user's own ones that are not published yet.
+- Bitbucket writes mentions as codes, such as `@{557057:…}`. The app shows the names, and puts the codes back when a comment or description is sent. Emoji codes are shown as emoji.

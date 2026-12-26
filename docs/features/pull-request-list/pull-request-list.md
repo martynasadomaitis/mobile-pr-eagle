@@ -7,13 +7,14 @@
 
 ## Implementation
 
-Built on demo data. The Bitbucket requests below are planned.
+Built.
 
 - Three tabs: Reviewing, Mine and All open. The workspace name and search are in the header. Search looks at the title, repository, number and author of the pull requests in the current tab.
 - Each row shows title, repository, number, age, status, lines added and removed, and comment count.
-- **Mine** uses `GET /workspaces/{workspace}/pullrequests/{user}`, which returns pull requests the user wrote.
-- **Reviewing** and **All open** ask each followed repository for its open pull requests. Reviewing filters by the user's ID as reviewer; the exact filter is confirmed in step 2 of the plan.
-- Row status comes from reviewer states and build results. The most urgent one is shown, such as "Build failed" or "Needs your review". "Ready to merge" appears only when the builds have passed, there are enough approvals and there are no merge conflicts. Conflicts are checked only for pull requests that are otherwise ready.
+- The app asks each followed repository for its open pull requests, once for all three tabs. **Reviewing** has those where the user is a reviewer, and **Mine** those that the user wrote.
+- If a followed repository can no longer be seen, the list says which one, instead of leaving out its pull requests without a word.
+- Requests name the fields they need, because a full answer is many times larger.
+- Row status comes from reviewer states and build results. The most urgent one is shown, such as "Build failed" or "Needs your review". "Ready to merge" appears only when the builds have passed, there are enough approvals, there are no merge conflicts and no other rule of the site stands in the way. If one does, such as open tasks, it says "Merge blocked". Drafts say "Draft". Approvals needed and conflicts are one more request, sent only when nothing more urgent is known.
 - Line counts and build results need extra requests, so they load only for visible rows and are cached by commit.
 - Pull down to refresh. The old list stays while fresh data loads, and also when loading fails, with a message at the bottom.
 - On a phone held sideways, the header shrinks to one row.

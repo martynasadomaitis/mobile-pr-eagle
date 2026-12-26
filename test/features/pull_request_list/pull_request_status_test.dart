@@ -12,6 +12,8 @@ void main() {
     int? needed = 1,
     List<BuildResult>? builds = passed,
     bool? conflicts = false,
+    bool isBlocked = false,
+    bool isDraft = false,
   }) => pullRequestStatus(
     PullRequest(
       id: (repository: 'a/b', number: 1),
@@ -22,10 +24,14 @@ void main() {
       destinationBranch: 'b',
       commit: 'c',
       reviewers: reviewers,
-      approvalsNeeded: needed,
+      isDraft: isDraft,
     ),
     builds,
-    hasConflicts: () => conflicts,
+    mergeChecks: () => (
+      approvalsNeeded: needed,
+      hasConflicts: conflicts,
+      isBlocked: isBlocked,
+    ),
   ).text;
 
   test('shows the most urgent thing first', () {
@@ -46,6 +52,8 @@ void main() {
     );
     expect(status([approved], conflicts: true), 'Merge conflicts');
     expect(status([approved]), 'Ready to merge');
+    expect(status([approved], isBlocked: true), 'Merge blocked');
+    expect(status([approved], isDraft: true), 'Draft');
   });
 
   test('does not call it ready while something is unknown', () {

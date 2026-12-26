@@ -10,6 +10,9 @@ abstract final class CodeColors {
   static const addedGutter = Color(0xFFC6E8D1);
   static const removedGutter = Color(0xFFF5CFCA);
   static const addedMark = Color(0xFF2E9A5C);
+
+  /// Behind what is new inside an added line, on its light green ground.
+  static const newPart = Color(0xFFA3DFB8);
   static const removedMark = Color(0xFFD0463A);
   static const track = Color(0xFFE3E7EB);
 

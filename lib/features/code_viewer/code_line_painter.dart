@@ -253,13 +253,13 @@ class CodeRowPainter extends CustomPainter {
     for (var i = 0; i < parts; i++) {
       final part = partOf(line, i, rows, cache);
       final top = i * height;
-      if (range != null) {
-        paint.color = CodeColors.selection;
-        for (final (left, right) in _selected(
+      void fill(int start, int end, Color color, {bool continues = false}) {
+        paint.color = color;
+        for (final (left, right) in _edges(
           part,
-          line.toDisplay(range.start),
-          line.toDisplay(range.end),
-          continues: range.continues && i == parts - 1,
+          line.toDisplay(start),
+          line.toDisplay(end),
+          continues: continues && i == parts - 1,
         )) {
           canvas.drawRect(
             Rect.fromLTRB(
@@ -271,6 +271,20 @@ class CodeRowPainter extends CustomPainter {
             paint,
           );
         }
+      }
+
+      if (tint == LineKind.added) {
+        for (final (:start, :end) in line.newParts) {
+          fill(start, end, _lit(CodeColors.newPart));
+        }
+      }
+      if (range != null) {
+        fill(
+          range.start,
+          range.end,
+          CodeColors.selection,
+          continues: range.continues,
+        );
       }
       part.text.paint(
         canvas,
@@ -326,10 +340,10 @@ class CodeRowPainter extends CustomPainter {
     }
   }
 
-  /// The left and right edges of what is selected between two offsets. There
-  /// can be several, because Hebrew and Arabic text runs from right to left
-  /// within the line.
-  List<(double, double)> _selected(
+  /// The left and right edges of the text between two offsets. There can be
+  /// several, because Hebrew and Arabic text runs from right to left within the
+  /// line.
+  List<(double, double)> _edges(
     CodePart part,
     int start,
     int end, {

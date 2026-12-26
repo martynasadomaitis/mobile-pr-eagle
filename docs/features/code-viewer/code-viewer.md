@@ -16,11 +16,13 @@
 - Select text anywhere in the code.
 - Landscape modes for viewing code.
 - In the unified view, the text of removed code is much dimmer, so that a changed region reads as one block at a glance. Its red background and red bar at the left are still easy to notice.
+- In an added line that replaces a similar one, the new characters are highlighted. A line that is new as a whole has no such highlight.
+- A file name that does not fit in the toolbar gets smaller, up to a point.
 - A button in the viewer marks the file as reviewed or unreviewed.
 
 ## Implementation
 
-Built on demo data. [Comments](../comments/comments.md) appear between the lines.
+Built. [Comments](../comments/comments.md) appear between the lines.
 
 **Views**
 
@@ -29,6 +31,10 @@ Built on demo data. [Comments](../comments/comments.md) appear between the lines
 - The portrait diff opens as side by side in landscape. When the reader chooses Unified there, that is remembered until the viewer closes.
 - Changing the view or turning the phone keeps the place in the file and the zoom. A removed line at the top stays there if the new view has it. Otherwise the next line of the changed file takes its place.
 - **Unified:** removed lines have grey text with no syntax colours, on a red background as strong as the green one of added lines. The bar at the left is red for removed lines and green for added lines.
+- **New parts of a line** have a stronger green in both diffs. The full file does not show them, because it has no green lines.
+  - `Replacement` compares the removed and the added lines of a change. It pairs lines, in order, that have at least half of their text in common. The other added lines count as new as a whole.
+  - Two paired lines are compared word by word, where `maxRetryCount` is three words. When a word only got longer, only its new characters are marked. Text that was only removed leaves no mark in the added line.
+  - Lines are compared when they first come on screen. In changes with more than 10,000 pairs of lines or a lot of text, each added line is compared only with the removed line at the same position.
 - **Side by side:** old and new lines that replace each other share a row, and long lines wrap. Colours are the same as in the unified view. New and deleted files have nothing to compare, so they show the unified view.
 - The separator between the two sides can be dragged from 10% to 90% of the width, and settles in the middle when let go close to it. It is a thin line that can be dragged at any height, starting up to 24 px beside it. On comments it cannot be dragged, because they cover it and can scroll sideways themselves. The wider side decides where lines wrap. The narrower side then scrolls sideways on its own and has its own scrollbar, because wrapping it there would leave large empty spaces on the wide side. With the separator in the middle, all lines fit and neither side scrolls.
 - **Full file:** added lines have a green bar beside their number. A red line shows where lines were removed. The toolbar arrows and the change track work here too. A deleted file has no such view, because its diff is already complete.
@@ -42,6 +48,7 @@ Built on demo data. [Comments](../comments/comments.md) appear between the lines
 
 - `StoredSetting` keeps the zoom, the separator and the choice of unchanged lines on the phone, so they also apply after a restart.
 - The toolbar (`CodeToolbar`, built from the shared `Toolbar`) lies over the code in rows of 40 px. Portrait has a second row with the views and "Mark reviewed", and a bar at the bottom to move between files. Landscape fits everything in one row. `ToolbarScreen` hides the phone's status bar there.
+- A long file name goes down from 15 to 11 px. If it still does not fit, its end is cut off.
 - The bars slide away on scrolling down. They return on scrolling up and at both ends of the file, without moving the code.
 - An arrow places the change just below the toolbar, with two lines above it for context. After scrolling by hand, the arrows start from what is on screen. An arrow is dimmed when there is no further change that way.
 - The lines of that change turn yellow and fade back within a second.

@@ -11,14 +11,22 @@ class Toolbar extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.shrinksTitle = false,
     this.actions = const [],
     this.secondRow,
   });
 
   static const rowHeight = 40.0;
+  static const _titleSize = 15.0;
+
+  /// Smaller text would be hard to read.
+  static const _smallestTitle = 11.0;
 
   final String title;
   final Widget? subtitle;
+
+  /// Whether a title that does not fit gets smaller, before it is cut off.
+  final bool shrinksTitle;
   final List<Widget> actions;
   final Widget? secondRow;
 
@@ -62,20 +70,57 @@ class Toolbar extends StatelessWidget {
     ),
   );
 
+  Widget _title(double size) => Text(
+    title,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: _titleStyle.copyWith(fontSize: size),
+  );
+
+  static const _titleStyle = TextStyle(
+    fontSize: _titleSize,
+    height: 1.2,
+    fontWeight: FontWeight.w600,
+  );
+
+  /// The largest size at which the title fits in [width]. Tries them, because
+  /// neither the space between letters nor large text on Android gets smaller
+  /// evenly.
+  double _titleSizeFor(BuildContext context, double width) {
+    var style = DefaultTextStyle.of(context).style.merge(_titleStyle);
+    if (MediaQuery.boldTextOf(context)) {
+      style = style.copyWith(fontWeight: FontWeight.bold);
+    }
+    final text = TextPainter(
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    );
+    var size = _titleSize;
+    for (; size > _smallestTitle; size -= 0.5) {
+      text
+        ..text = TextSpan(
+          text: title,
+          style: style.copyWith(fontSize: size),
+        )
+        ..layout();
+      if (text.width <= width) break;
+    }
+    text.dispose();
+    return size;
+  }
+
   Widget _titles() => Column(
     mainAxisAlignment: MainAxisAlignment.center,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          fontSize: 15,
-          height: 1.2,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
+      if (shrinksTitle)
+        LayoutBuilder(
+          builder: (context, box) =>
+              _title(_titleSizeFor(context, box.maxWidth)),
+        )
+      else
+        _title(_titleSize),
       if (subtitle case final subtitle?)
         DefaultTextStyle.merge(
           style: const TextStyle(

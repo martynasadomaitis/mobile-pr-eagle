@@ -113,7 +113,7 @@ FilePage unifiedPage(
             if (_isNew(line)) FileSide.now,
           };
         }
-        lines.add(_line(line, tokens));
+        lines.add(_line(diff, line, tokens));
     }
   }
   return FilePage(lines, gaps: gaps, unfinished: unfinished);
@@ -138,8 +138,10 @@ FilePage sideBySidePage(
       if (after?.endsFile ?? false) FileSide.now,
     };
     if (ends.isNotEmpty) unfinished[newLines.length] = ends;
-    oldLines.add(before == null ? null : _line(before, tokens, isOld: true));
-    newLines.add(after == null ? null : _line(after, tokens));
+    oldLines.add(
+      before == null ? null : _line(diff, before, tokens, isOld: true),
+    );
+    newLines.add(after == null ? null : _line(diff, after, tokens));
   }
 
   void addChanges() {
@@ -176,6 +178,7 @@ FilePage sideBySidePage(
 }
 
 CodeLine _line(
+  FileDiff diff,
   DiffLine line,
   List<List<HighlightToken>>? tokens, {
   bool isOld = false,
@@ -189,6 +192,9 @@ CodeLine _line(
     // The content, and so the colours, do not count this character.
     shift: line.text.length - withoutMark(line.text).length,
   ),
+  findNewParts: line.kind == LineKind.added
+      ? () => diff.newPartsOf(line)
+      : null,
 );
 
 List<CodeSpan> _spans(

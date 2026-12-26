@@ -9,6 +9,7 @@ import '../../app/router.dart';
 import '../../app/theme.dart';
 import '../../app/widgets/change_counts.dart';
 import '../../app/widgets/load_error.dart';
+import '../../app/widgets/sideways.dart';
 import '../../app/widgets/toolbar.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
@@ -47,11 +48,19 @@ class FileTreeView extends ConsumerStatefulWidget {
 class _FileTreeViewState extends ConsumerState<FileTreeView> {
   final _collapsed = <String>{};
   final _scroll = ScrollController();
+  final _sideways = ScrollController();
   String _query = '';
+
+  /// How much of each row does not fit, once it has been on screen.
+  final _overflows = <_RowKey, double>{};
+  double _mostOverflow = 0;
+  Object? _measuredFor;
+  bool _isUpdating = false;
 
   @override
   void dispose() {
     _scroll.dispose();
+    _sideways.dispose();
     super.dispose();
   }
 
@@ -91,6 +100,14 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
             for (final row in buildFileTree(files))
               if (row is FileRow && _matches(row.file, query)) row,
           ];
+    _RowKey keyOf(TreeRow row) => (
+      isMatch: query.isNotEmpty,
+      isFolder: row is FolderRow,
+      path: switch (row) {
+        FolderRow(:final path) => path,
+        FileRow(:final file) => file.path,
+      },
+    );
     // Rows grow with the text size chosen on the phone.
     final rowHeight = math.max(
       28.0,
@@ -100,56 +117,64 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        RefreshIndicator(
-          edgeOffset: topInset,
-          onRefresh: () => refreshOrTell(context, () {
-            if (loadedMarks.hasFailed) ref.invalidate(marks);
-            ref
-              ..invalidate(commentsProvider(widget.id))
-              ..invalidate(pullRequestProvider(widget.id));
-            return ref.read(provider.future);
-          }),
-          child: ListView.builder(
-            controller: _scroll,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(
-              top: topInset + 4,
-              bottom: 16 + MediaQuery.paddingOf(context).bottom,
-            ),
-            itemExtent: rowHeight,
-            itemCount: math.max(1, rows.length),
-            itemBuilder: (_, i) {
-              if (rows.isEmpty) {
-                return Center(
-                  child: Text(
-                    query.isEmpty ? 'No changed files.' : 'No files match.',
+        _withSidewaysScroll(
+          rows.map(keyOf),
+          RefreshIndicator(
+            edgeOffset: topInset,
+            onRefresh: () => refreshOrTell(context, () {
+              if (loadedMarks.hasFailed) ref.invalidate(marks);
+              ref
+                ..invalidate(commentsProvider(widget.id))
+                ..invalidate(pullRequestProvider(widget.id));
+              return ref.read(provider.future);
+            }),
+            child: ListView.builder(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(
+                top: topInset + 4,
+                bottom: 16 + MediaQuery.paddingOf(context).bottom,
+              ),
+              itemExtent: rowHeight,
+              itemCount: math.max(1, rows.length),
+              itemBuilder: (_, i) {
+                if (rows.isEmpty) {
+                  return Center(
+                    child: Text(
+                      query.isEmpty ? 'No changed files.' : 'No files match.',
+                    ),
+                  );
+                }
+                return switch (rows[i]) {
+                  final FolderRow row => _FolderTile(
+                    row,
+                    scroll: _sideways,
+                    onOverflow: (by) => _onOverflow(keyOf(row), by),
+                    isOpen: !_collapsed.contains(row.path),
+                    onTap: () => setState(() {
+                      if (!_collapsed.remove(row.path)) {
+                        _collapsed.add(row.path);
+                      }
+                    }),
                   ),
-                );
-              }
-              return switch (rows[i]) {
-                final FolderRow row => _FolderTile(
-                  row,
-                  isOpen: !_collapsed.contains(row.path),
-                  onTap: () => setState(() {
-                    if (!_collapsed.remove(row.path)) {
-                      _collapsed.add(row.path);
-                    }
-                  }),
-                ),
-                final FileRow row => _FileTile(
-                  row.file,
-                  // Matches appear as a flat list.
-                  depth: query.isEmpty ? row.depth : 0,
-                  showFolder: query.isNotEmpty,
-                  commentCount: comments[row.file.path] ?? 0,
-                  isReviewed: reviewed?.contains(row.file) ?? false,
-                  onReviewed: reviewed == null
-                      ? null
-                      : () => toggleReviewed(context, ref, widget.id, row.file),
-                  onOpen: () => _open(row.file),
-                ),
-              };
-            },
+                  final FileRow row => _FileTile(
+                    row.file,
+                    scroll: _sideways,
+                    onOverflow: (by) => _onOverflow(keyOf(row), by),
+                    // Matches appear as a flat list.
+                    depth: query.isEmpty ? row.depth : 0,
+                    showFolder: query.isNotEmpty,
+                    commentCount: comments[row.file.path] ?? 0,
+                    isReviewed: reviewed?.contains(row.file) ?? false,
+                    onReviewed: reviewed == null
+                        ? null
+                        : () =>
+                              toggleReviewed(context, ref, widget.id, row.file),
+                    onOpen: () => _open(row.file),
+                  ),
+                };
+              },
+            ),
           ),
         ),
         Align(
@@ -177,7 +202,52 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
     setState(() => _query = query);
     // The best place to look for matches. It also brings the bars back.
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_sideways.hasClients) _sideways.jumpTo(0);
   }
+
+  void _onOverflow(_RowKey row, double overflow) {
+    final before = _overflows[row] ?? 0;
+    _overflows[row] = overflow;
+    final wasLongest = before > 0 && before >= _mostOverflow;
+    if (before == overflow || !wasLongest && overflow <= _mostOverflow) return;
+    if (_isUpdating) return;
+    _isUpdating = true;
+    // This comes from the layout, which cannot start another build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _isUpdating = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// Lets [list] scroll sideways as far as the longest of its [rows] needs. The
+  /// list itself stays in place, and its rows move their names.
+  Widget _withSidewaysScroll(Iterable<_RowKey> rows, Widget list) =>
+      LayoutBuilder(
+        builder: (context, box) {
+          final width = box.maxWidth;
+          final measuredFor = (width, MediaQuery.textScalerOf(context));
+          if (measuredFor != _measuredFor) {
+            _measuredFor = measuredFor;
+            _overflows.clear();
+          }
+          _mostOverflow = rows.fold(
+            0.0,
+            (most, row) => math.max(most, _overflows[row] ?? 0),
+          );
+          return SidewaysScrollbar(
+            scroll: _sideways,
+            bottomInset: MediaQuery.paddingOf(context).bottom,
+            child: SingleChildScrollView(
+              controller: _sideways,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: width + _mostOverflow,
+                child: StickyLeft(scroll: _sideways, width: width, child: list),
+              ),
+            ),
+          );
+        },
+      );
 
   void _open(ChangedFile file) {
     // The keyboard would cover the code, and return after it.
@@ -248,14 +318,25 @@ class _Summary extends StatelessWidget {
   }
 }
 
+/// A row of the tree or of the matches, which show more of the same file.
+typedef _RowKey = ({bool isMatch, bool isFolder, String path});
+
 /// Space to the left of a row. Very deep folders stop moving to the right, so
 /// that names stay readable.
 double _indent(int depth) => 14 + math.min(depth, 8) * 14;
 
 class _FolderTile extends StatelessWidget {
-  const _FolderTile(this.row, {required this.isOpen, required this.onTap});
+  const _FolderTile(
+    this.row, {
+    required this.scroll,
+    required this.onOverflow,
+    required this.isOpen,
+    required this.onTap,
+  });
 
   final FolderRow row;
+  final ScrollController scroll;
+  final ValueChanged<double> onOverflow;
   final bool isOpen;
   final VoidCallback onTap;
 
@@ -265,28 +346,26 @@ class _FolderTile extends StatelessWidget {
     expanded: isOpen,
     child: InkWell(
       onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.only(left: _indent(row.depth), right: 14),
+      child: SidewaysPart(
+        scroll: scroll,
+        onOverflow: onOverflow,
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           spacing: 4,
           children: [
+            SizedBox(width: _indent(row.depth) - 4),
             Icon(
               isOpen ? Icons.expand_more : Icons.chevron_right,
               size: 15,
               color: AppColors.mutedInk,
             ),
             const Icon(Icons.folder, size: 15, color: AppColors.outline),
-            Expanded(
-              child: Text(
-                row.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+            Text(
+              row.name,
+              maxLines: 1,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
+            const SizedBox(width: 10),
           ],
         ),
       ),
@@ -297,6 +376,8 @@ class _FolderTile extends StatelessWidget {
 class _FileTile extends StatelessWidget {
   const _FileTile(
     this.file, {
+    required this.scroll,
+    required this.onOverflow,
     required this.depth,
     required this.showFolder,
     required this.commentCount,
@@ -306,6 +387,8 @@ class _FileTile extends StatelessWidget {
   });
 
   final ChangedFile file;
+  final ScrollController scroll;
+  final ValueChanged<double> onOverflow;
   final int depth;
   final bool showFolder;
   final int commentCount;
@@ -322,13 +405,7 @@ class _FileTile extends StatelessWidget {
           child: MergeSemantics(
             child: Semantics(
               button: true,
-              child: InkWell(
-                onTap: onOpen,
-                child: Padding(
-                  padding: EdgeInsets.only(left: _indent(depth) + 4),
-                  child: _content(context),
-                ),
-              ),
+              child: InkWell(onTap: onOpen, child: _content(context)),
             ),
           ),
         ),
@@ -355,9 +432,22 @@ class _FileTile extends StatelessWidget {
   Widget _content(BuildContext context) => Row(
     spacing: 7,
     children: [
-      _ChangeBadge(file.change),
-      Expanded(child: _name()),
-      // Shrinks when it would leave no room for the name.
+      Expanded(
+        child: SidewaysPart(
+          scroll: scroll,
+          onOverflow: onOverflow,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 7,
+            children: [
+              SizedBox(width: _indent(depth) - 3),
+              _ChangeBadge(file.change),
+              _name(),
+            ],
+          ),
+        ),
+      ),
+      // Stays in view. Shrinks when it would leave no room for the name.
       ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width * 0.4,
@@ -408,7 +498,6 @@ class _FileTile extends StatelessWidget {
         ],
       ),
       maxLines: 1,
-      overflow: TextOverflow.ellipsis,
       style: const TextStyle(fontSize: 14),
     );
   }

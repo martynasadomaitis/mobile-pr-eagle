@@ -7,13 +7,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
 import 'features/reviewed_files/reviewed_files.dart';
+import 'git_providers/account.dart';
 import 'git_providers/providers.dart';
+import 'git_providers/session.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(_fontLicenses);
   unawaited(ReviewedFiles.deleteOld());
-  runApp(const ProviderScope(retry: neverRetry, child: PrEagleApp()));
+  // Takes a moment, so the app does not show the sign-in screen first.
+  final account = await const AccountStorage().read();
+  runApp(
+    ProviderScope(
+      retry: neverRetry,
+      overrides: [storedAccountProvider.overrideWithValue(account)],
+      child: const PrEagleApp(),
+    ),
+  );
 }
 
 Stream<LicenseEntry> _fontLicenses() async* {
