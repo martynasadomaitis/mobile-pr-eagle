@@ -212,4 +212,79 @@ void main() {
       matchesGoldenFile('images/markdown.png'),
     );
   });
+
+  testWidgets('files that are not code', (tester) async {
+    Future<void> expectImage(String name) => expectLater(
+      find.byType(PrEagleApp),
+      matchesGoldenFile('images/$name.png'),
+    );
+
+    await openApp(tester);
+    await tester.dragUntilVisible(
+      find.textContaining('Rename every icon'),
+      find.byType(ListView),
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Rename every icon');
+    await tapText(tester, 'Files');
+    Future<void> open(String file) async {
+      await tester.enterText(find.byType(TextField), file);
+      await tester.pumpAndSettle();
+      await tester.tap(fileRow(file));
+      await waitForImages(tester);
+    }
+
+    Future<void> back() async {
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+    }
+
+    await open('logo.png');
+    await expectImage('image_portrait');
+    tester.view.physicalSize = landscape;
+    await tester.pumpAndSettle();
+    await expectImage('image_landscape');
+    tester.view.physicalSize = portrait;
+    await tester.pumpAndSettle();
+    await back();
+
+    await open('icons.woff2');
+    await expectImage('binary');
+    await back();
+
+    await open('names.min.json');
+    await expectImage('one_line');
+    await tapText(tester, 'Wrap lines');
+    await expectImage('one_line_wrapped');
+    await back();
+
+    await open('arrow.svg');
+    await expectImage('svg_code');
+    await tester.tap(find.text('Image'));
+    await waitForImages(tester);
+    await expectImage('svg_image');
+    tester.view.physicalSize = landscape;
+    await waitForImages(tester);
+    await expectImage('svg_landscape');
+    tester.view.physicalSize = portrait;
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a document before and after the change', (tester) async {
+    Future<void> expectImage(String name) => expectLater(
+      find.byType(PrEagleApp),
+      matchesGoldenFile('images/$name.png'),
+    );
+    await openApp(tester, size: portrait);
+    await tapText(tester, 'Retry failed webhooks');
+    await tapText(tester, 'Files');
+    await tester.tap(fileRow('webhooks.md'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Preview');
+    await expectImage('document_portrait');
+    tester.view.physicalSize = landscape;
+    await tester.pumpAndSettle();
+    await expectImage('document_landscape');
+  });
 }

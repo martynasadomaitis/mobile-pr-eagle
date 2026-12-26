@@ -207,7 +207,13 @@ class ToolbarTabs extends StatelessWidget {
               child: Container(
                 height: 28,
                 alignment: Alignment.center,
-                padding: EdgeInsets.symmetric(horizontal: isTight ? 8 : 10),
+                padding: EdgeInsets.symmetric(
+                  horizontal: !isTight
+                      ? 10
+                      : labels.length > 3
+                      ? 6
+                      : 8,
+                ),
                 child: Text(
                   label,
                   maxLines: 1,

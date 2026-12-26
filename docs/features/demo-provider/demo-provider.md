@@ -14,8 +14,9 @@ Built.
 - The pull requests from the design are included, such as `billing-api #482`. Others cover difficult cases:
   - no reviewers, no description, no builds and no changed files
   - failed build, merge conflict, changes requested
-  - added, deleted, renamed and binary files, and a pull request with 308 files
+  - added, deleted, renamed and binary files, and a pull request with 310 files
   - very long titles, names and paths, and non-Latin text
+  - images, an SVG file and a font that changed, and a file with everything in one line
   - a file of 5,000 lines, one that is too large to show, long lines, Windows line breaks, and a file without a line break at its end
   - 100 comments with a long thread, comments with wide tables and code, and outdated and deleted comments, comments on removed lines and on a whole file
 - `billing-api #482` has files written by hand. The others are generated from their number of added and removed lines (`demo_files.dart`). Each file is stored once, as lines with a space, plus or minus, so its diff, content and counts always agree.

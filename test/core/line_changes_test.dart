@@ -88,4 +88,17 @@ void main() {
     expect(one('mood = "😀";', 'mood = "😁";'), 'mood = "[😁]";');
     expect(one('mood = "😀";', 'mood = "😁😀";'), 'mood = "[😁]😀";');
   });
+
+  test('very long lines show everything between their differences', () {
+    final same = 'const a = 1; ' * 10000;
+    List<String> partsOf(String old, String now) => [
+      for (final (:start, :end) in Replacement([old], [now]).newPartsOf(0))
+        now.substring(start, end),
+    ];
+    expect(partsOf('$same one $same', '$same two $same'), ['two']);
+    expect(partsOf('$same😀$same', '$same😁$same'), ['😁']);
+    // Only lost something, and nothing in common.
+    expect(partsOf('$same one $same', '$same$same'), isEmpty);
+    expect(partsOf('short', same), isEmpty);
+  });
 }

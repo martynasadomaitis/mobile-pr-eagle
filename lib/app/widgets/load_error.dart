@@ -20,7 +20,9 @@ class LoadError extends StatelessWidget {
       GitFailure.signedOut || GitFailure.noPermission => Icons.lock_outline,
       GitFailure.notFound => Icons.search_off,
       GitFailure.rateLimited => Icons.hourglass_empty,
-      GitFailure.conflict || GitFailure.refused => Icons.error_outline,
+      GitFailure.conflict ||
+      GitFailure.refused ||
+      GitFailure.tooLarge => Icons.error_outline,
     },
     _ => Icons.error_outline,
   };

@@ -3,25 +3,32 @@ import 'package:flutter/widgets.dart';
 
 import 'code_rows.dart';
 
-/// The rows from [first] on. [CodeRows] knows where each one is, so scrolling
-/// is as fast at the end of a long file as at its start.
+/// The rows from [firstRow] on, in pieces. [CodeRows] knows where each one is, so
+/// scrolling is as fast at the end of a long file as at its start.
 class SliverRows extends SliverMultiBoxAdaptorWidget {
   SliverRows({
     super.key,
     required this.rows,
-    required this.first,
-    required this.count,
+    required int firstRow,
+    required int rowCount,
     required this.lineHeight,
-    required IndexedWidgetBuilder rowBuilder,
-  }) : super(
+    required Widget Function(RowPiece piece) builder,
+  }) : first = rows.piecesBefore(firstRow),
+       count =
+           rows.piecesBefore(firstRow + rowCount) - rows.piecesBefore(firstRow),
+       super(
          delegate: SliverChildBuilderDelegate(
-           (context, i) => rowBuilder(context, first + i),
-           childCount: count,
+           (_, i) => builder(rows.piece(rows.piecesBefore(firstRow) + i)),
+           childCount:
+               rows.piecesBefore(firstRow + rowCount) -
+               rows.piecesBefore(firstRow),
            addAutomaticKeepAlives: false,
          ),
        );
 
   final CodeRows rows;
+
+  /// The number of the first piece, and how many there are.
   final int first;
   final int count;
   final double lineHeight;
@@ -72,14 +79,22 @@ class _RenderSliverRows extends RenderSliverFixedExtentBoxAdaptor {
     markNeedsLayout();
   }
 
+  /// The height in lines before a piece. The number can be the one after the
+  /// last piece.
+  int _linesBefore(int number) {
+    if (number >= _rows.piecesBefore(_rows.length)) {
+      return _rows.top(_rows.length);
+    }
+    final (:row, :first, end: _) = _rows.piece(number);
+    return _rows.top(row) + first;
+  }
+
   double _topOf(int index) =>
-      (_rows.top(_first + index) - _rows.top(_first)) * _lineHeight;
+      (_linesBefore(_first + index) - _linesBefore(_first)) * _lineHeight;
 
   int _indexAt(double offset) =>
-      (_rows.rowAt(_rows.top(_first) + offset / _lineHeight) - _first).clamp(
-        0,
-        _count,
-      );
+      (_rows.pieceAt(_linesBefore(_first) + offset / _lineHeight) - _first)
+          .clamp(0, _count);
 
   @override
   double? get itemExtent => null;
@@ -88,8 +103,7 @@ class _RenderSliverRows extends RenderSliverFixedExtentBoxAdaptor {
   /// too.
   @override
   ItemExtentBuilder get itemExtentBuilder =>
-      (index, _) =>
-          index < _count ? _rows.height(_first + index) * _lineHeight : 0;
+      (index, _) => index < _count ? _topOf(index + 1) - _topOf(index) : 0;
 
   @override
   double indexToLayoutOffset(double itemExtent, int index) =>

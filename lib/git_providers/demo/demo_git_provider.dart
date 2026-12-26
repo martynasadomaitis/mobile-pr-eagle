@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/models.dart';
 import '../git_provider.dart';
 import 'demo_data.dart';
@@ -93,6 +95,23 @@ class DemoGitProvider implements GitProvider {
         }
         return _findFile(revision.id, file).content;
       });
+
+  @override
+  Future<Uint8List> fileBytes(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  ) => _respond(() {
+    if (!file.hasVersion(side)) throw const GitException(GitFailure.notFound);
+    return _findFile(revision.id, file).bytesOf(side);
+  });
+
+  @override
+  Future<int> fileSize(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  ) async => (await fileBytes(revision, file, side)).length;
 
   @override
   Future<List<Comment>> comments(PullRequestId id) =>

@@ -160,6 +160,12 @@ class BitbucketMapping {
     );
   }
 
+  /// Where the version before the change is.
+  static Uri? oldAddress(Json json) => switch (json['old']) {
+    {'links': {'self': {'href': final String address}}} => Uri.parse(address),
+    _ => null,
+  };
+
   static LineCounts linesOf(Json json) => (
     added: json['lines_added'] as int? ?? 0,
     removed: json['lines_removed'] as int? ?? 0,

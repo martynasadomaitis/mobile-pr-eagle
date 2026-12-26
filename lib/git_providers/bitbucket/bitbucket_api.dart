@@ -11,15 +11,21 @@ import '../git_provider.dart';
 typedef Json = Map<String, dynamic>;
 
 /// An answer with a redirect is not followed by itself.
-typedef BitbucketAnswer = ({int status, String body, Uri? location});
+typedef BitbucketAnswer = ({int status, Uint8List bytes, Uri? location});
+
+extension BitbucketAnswerText on BitbucketAnswer {
+  String get body => _text(bytes);
+}
+
+/// Files can have any encoding, and Bitbucket does not tell which.
+String _text(Uint8List bytes) => utf8.decode(bytes, allowMalformed: true);
 
 http.Client createHttpClient() =>
     IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15));
 
 /// An answer that is larger than the app can use.
 class TooLargeException extends GitException {
-  const TooLargeException()
-    : super(GitFailure.refused, 'This is too large to show on a phone.');
+  const TooLargeException() : super(GitFailure.tooLarge);
 }
 
 /// Sends requests to Bitbucket Cloud, and turns its errors into a
@@ -75,13 +81,16 @@ class BitbucketApi {
   }
 
   /// Fails with [TooLargeException] above [limit] bytes.
-  Future<String> text(Uri url, {int limit = _largestAnswer}) async {
+  Future<String> text(Uri url, {int limit = _largestAnswer}) async =>
+      _text(await bytes(url, limit: limit));
+
+  Future<Uint8List> bytes(Uri url, {int limit = _largestAnswer}) async {
     var answer = await send('GET', url, limit: limit);
     for (var i = 0; answer.location != null; i++) {
       if (i == 5) throw const GitException(GitFailure.refused, _problem);
       answer = await send('GET', answer.location!, limit: limit);
     }
-    return answer.body;
+    return answer.bytes;
   }
 
   Future<BitbucketAnswer> send(
@@ -107,9 +116,9 @@ class BitbucketApi {
         ..bodyBytes = utf8.encode(jsonEncode(body));
     }
     final http.StreamedResponse response;
-    final String text;
+    final Uint8List bytes;
     try {
-      (response, text) = await _inTurn(
+      (response, bytes) = await _inTurn(
         () => _receive(request, limit).timeout(_longestWait),
       );
     } on GitException {
@@ -130,11 +139,11 @@ class BitbucketApi {
       // Another site, such as the one with large files, knows nothing about
       // the token.
       if (status == 401 && toBitbucket) onSignedOut?.call();
-      throw _failure(status, text);
+      throw _failure(status, _text(bytes));
     }
     return (
       status: status,
-      body: text,
+      bytes: bytes,
       location: location != null && (status ~/ 100 == 3 || status == 202)
           ? url.resolve(location)
           : null,
@@ -157,7 +166,7 @@ class BitbucketApi {
     }
   }
 
-  Future<(http.StreamedResponse, String)> _receive(
+  Future<(http.StreamedResponse, Uint8List)> _receive(
     http.Request request,
     int limit,
   ) async {
@@ -167,8 +176,7 @@ class BitbucketApi {
       bytes.add(part);
       if (bytes.length > limit) throw const TooLargeException();
     }
-    // Files can have any encoding, and Bitbucket does not tell which.
-    return (response, utf8.decode(bytes.takeBytes(), allowMalformed: true));
+    return (response, bytes.takeBytes());
   }
 
   static const _problem = 'Bitbucket has a problem. Try again later.';

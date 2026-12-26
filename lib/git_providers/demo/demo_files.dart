@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import '../../core/models.dart';
 
@@ -9,6 +11,7 @@ class DemoFile {
     List<String> Function()? lines,
     this.endsWithBreak = true,
     this.commentCount = 0,
+    this.binary = const {},
   }) : _build = lines ?? (() => []);
 
   final ChangedFile file;
@@ -17,6 +20,9 @@ class DemoFile {
   /// How many comments to make up for it.
   final int commentCount;
   final List<String> Function() _build;
+
+  /// The versions of a file that is not text.
+  final Map<FileSide, Uint8List> binary;
 
   /// The whole file with its changes. Like in a diff, every line starts with a
   /// space, a plus or a minus. Built when needed, because some are very long.
@@ -47,10 +53,16 @@ class DemoFile {
   }
 
   /// The changed file.
-  String get content {
+  String get content => _textOf(FileSide.now);
+
+  Uint8List bytesOf(FileSide side) =>
+      binary[side] ?? utf8.encode(_textOf(side));
+
+  String _textOf(FileSide side) {
+    final others = side == FileSide.old ? '+' : '-';
     final lines = [
       for (final line in _lines)
-        if (line[0] != '-') line.substring(1),
+        if (line[0] != others) line.substring(1),
     ];
     if (lines.isEmpty) return '';
     return lines.join('\n') + (endsWithBreak ? '\n' : '');
@@ -124,6 +136,7 @@ DemoFile writtenFile(
   String path,
   String source, {
   FileChange change = FileChange.modified,
+  String? oldPath,
   bool endsWithBreak = true,
 }) {
   final lines = source.split('\n').sublist(1);
@@ -132,6 +145,7 @@ DemoFile writtenFile(
   return DemoFile(
     ChangedFile(
       path: path,
+      oldPath: oldPath,
       change: change,
       fingerprint: '$path+$added-$removed',
       lines: (added: added, removed: removed),
@@ -166,7 +180,6 @@ DemoFile generatedFile(
     final unchanged = isWhole ? 0 : math.max(length, added + removed);
     final codeLine = switch (path.split('.').last) {
       'json' => _jsonLine,
-      'svg' => _svgLine,
       'ts' || 'tsx' => _typeScriptLine,
       _ => _textLine,
     };
@@ -196,13 +209,18 @@ DemoFile generatedFile(
   },
 );
 
-DemoFile binaryFile(String path, FileChange change) => DemoFile(
+DemoFile binaryFile(String path, {Uint8List? old, Uint8List? now}) => DemoFile(
   ChangedFile(
     path: path,
-    change: change,
+    change: old == null
+        ? FileChange.added
+        : now == null
+        ? FileChange.deleted
+        : FileChange.modified,
     fingerprint: '$path binary',
     isBinary: true,
   ),
+  binary: {FileSide.old: ?old, FileSide.now: ?now},
 );
 
 /// Line [n] of a TypeScript file. Every seventh function has a long line.
@@ -228,9 +246,6 @@ String _jsonLine(int n, String name) => switch (n % 5) {
   3 => '      "license": "MIT"',
   _ => '    },',
 };
-
-String _svgLine(int n, String name) =>
-    '<path id="$name-$n" d="M${n % 24} 4l7 7-7 7" fill="none" />';
 
 String _textLine(int n, String name) =>
     n % 4 == 3 ? '' : 'Line ${n + 1} explains every $name in plain words.';

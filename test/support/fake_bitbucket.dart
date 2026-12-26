@@ -98,9 +98,10 @@ class FakeBitbucket {
           number: int.parse(rest.first),
         ), rest.skip(1).toList());
       case ['repositories', _, _, 'diffstat', ...]:
+        final revision = _revision(query);
         return _page(request, [
-          for (final file in await demo.changedFiles(_revision(query)))
-            _changedFile(file),
+          for (final file in await demo.changedFiles(revision))
+            _changedFile(file, revision.id),
         ]);
       case ['repositories', _, _, 'diff', ...]:
         final revision = _revision(query);
@@ -117,12 +118,23 @@ class FakeBitbucket {
         );
       case ['repositories', final a, final b, 'src', final commit, ...final p]:
         final path = p.join('/');
+        final isOld = commit.startsWith(_oldCommit);
         for (final each in await demo.pullRequests(PullRequestTab.all)) {
-          if (each.id.repository != '$a/$b' || each.commit != commit) continue;
+          final wanted = isOld ? '$_oldCommit${each.id.number}' : each.commit;
+          if (each.id.repository != '$a/$b' || wanted != commit) continue;
           for (final file in await demo.changedFiles(each.revision)) {
-            if (file.path != path) continue;
-            final content = await demo.fileContent(each.revision, file);
-            return http.Response.bytes(utf8.encode(content), 200);
+            final now = isOld ? file.oldPath ?? file.path : file.path;
+            if (now != path) continue;
+            final side = isOld ? FileSide.old : FileSide.now;
+            if (query['format'] == 'meta') {
+              return _json({
+                'size': await demo.fileSize(each.revision, file, side),
+              });
+            }
+            return http.Response.bytes(
+              await demo.fileBytes(each.revision, file, side),
+              200,
+            );
           }
         }
     }
@@ -349,9 +361,23 @@ class FakeBitbucket {
     };
   }
 
-  static Json _changedFile(ChangedFile file) {
+  /// Where the branches parted, followed by the number of the pull request.
+  static const _oldCommit = 'ba5e';
+
+  static Json _changedFile(ChangedFile file, PullRequestId id) {
     Json version(String path) => {
       'path': path,
+      'links': {
+        'self': {
+          'href': BitbucketApi.url([
+            'repositories',
+            ...id.repository.split('/'),
+            'src',
+            '$_oldCommit${id.number}',
+            ...path.split('/'),
+          ]).toString(),
+        },
+      },
       'attributes': [if (file.isBinary) 'binary'],
     };
     return {

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/core/diff.dart';
 import 'package:pr_eagle/core/models.dart';
@@ -80,6 +82,50 @@ void gitProviderTests(GitProvider Function() create) {
         }
       }
     }
+  });
+
+  test('gives every version of a file, and its size', () async {
+    final provider = create();
+    final all = await provider.pullRequests(PullRequestTab.all);
+    final id = all.firstWhere((each) => each.id.number == 1204).id;
+    final revision = (await provider.pullRequest(id)).revision;
+    final files = await provider.changedFiles(revision);
+    var images = 0;
+    // The rest is generated, and all alike.
+    for (final file in files.where((f) => !f.path.contains('generated'))) {
+      for (final side in FileSide.values) {
+        if (!file.hasVersion(side)) {
+          await expectLater(
+            provider.fileBytes(revision, file, side),
+            throwsGitFailure(GitFailure.notFound),
+          );
+          await expectLater(
+            provider.fileSize(revision, file, side),
+            throwsGitFailure(GitFailure.notFound),
+          );
+          continue;
+        }
+        final bytes = await provider.fileBytes(revision, file, side);
+        expect(
+          await provider.fileSize(revision, file, side),
+          bytes.length,
+          reason: file.path,
+        );
+        if (file.isPhoto) {
+          images++;
+          // Unlike text, these are not valid UTF-8.
+          expect(bytes.take(4), [0x89, 0x50, 0x4E, 0x47]);
+        }
+      }
+    }
+    expect(images, 3);
+    final arrow = files.firstWhere((file) => file.name == 'arrow.svg');
+    expect(
+      utf8.decode(await provider.fileBytes(revision, arrow, FileSide.old)),
+      contains('<circle'),
+    );
+    final now = await provider.fileBytes(revision, arrow, FileSide.now);
+    expect(utf8.decode(now), await provider.fileContent(revision, arrow));
   });
 
   test('has comments that belong to files and to each other', () async {

@@ -30,7 +30,7 @@ Until a feature is built, its Implementation section starts with "Planned". The 
 | [pull-request-list](features/pull-request-list/pull-request-list.md) | Reviewing, Mine and All open tabs |
 | [pull-request-overview](features/pull-request-overview/pull-request-overview.md) | Description, reviewers, build status |
 | [file-tree](features/file-tree/file-tree.md) | Changed files as a dense tree |
-| [code-viewer](features/code-viewer/code-viewer.md) | Diff, full file, highlighting, zoom, selection, landscape |
+| [code-viewer](features/code-viewer/code-viewer.md) | Diff, full file, highlighting, zoom, selection, wrapping, landscape, images and binary files |
 | [reviewed-files](features/reviewed-files/reviewed-files.md) | Reviewed/unreviewed toggle |
 | [comments](features/comments/comments.md) | View, add, edit, delete, reply and resolve |
 | [review-actions](features/review-actions/review-actions.md) | Approve, decline, merge |
@@ -53,7 +53,7 @@ lib/
 - Screens depend only on the `GitProvider` interface, never on Bitbucket types. Adding another provider later means adding a folder under `git_providers/`.
 - `GitProvider` covers pull requests, changed files, diffs, file content, comments and review actions. Signing in and choosing repositories belong to Bitbucket and are in `git_providers/session.dart`.
 - Failed requests are not repeated automatically, because that would hide errors and use up the request limit. The user decides when to try again.
-- Each provider turns its own errors into a shared set: signed out, no permission, not found, conflict, rate limited, offline, and refused, which has the site's own reason. A screen that cannot load says why, with "Try again". What was loaded before stays on screen when loading it again fails.
+- Each provider turns its own errors into a shared set: signed out, no permission, not found, conflict, rate limited, offline, too large, and refused, which has the site's own reason. A screen that cannot load says why, with "Try again". What was loaded before stays on screen when loading it again fails.
 - Nothing is stored for use without a connection, except settings, the account and reviewed marks.
 - Accessibility: a test goes through the screens and checks that every button has a name and is at least 28 px high and wide. That is less than the 48 that Android recommends, because dense screens were requested. Screens also fit text at twice the size.
 
@@ -65,6 +65,7 @@ lib/
 | Token storage | `flutter_secure_storage` |
 | Settings and reviewed status | `shared_preferences` |
 | Markdown | `flutter_markdown_plus` (`flutter_markdown` is discontinued) |
+| SVG images | `flutter_svg` |
 | Opening links | `url_launcher` |
 | Syntax highlighting | `re_highlight`, as a [patched copy](../third_party/re_highlight/README.md) with the languages we need. `syntax_highlight` has 15 and does not build in this project |
 

@@ -8,6 +8,11 @@ final showsAllLinesProvider = NotifierProvider<StoredSetting<bool>, bool>(
   () => StoredSetting('viewer/showsAllLines', false),
 );
 
+/// Whether long lines wrap where the code would scroll sideways otherwise.
+final wrapsLinesProvider = NotifierProvider<StoredSetting<bool>, bool>(
+  () => StoredSetting('viewer/wrapsLines', false),
+);
+
 /// The share of the width that the old code gets in side by side.
 final splitProvider = NotifierProvider<StoredSetting<double>, double>(
   () => StoredSetting('viewer/split', 0.5),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import '../../core/models.dart';
 import '../git_provider.dart';
@@ -31,8 +32,7 @@ class BitbucketGitProvider implements GitProvider {
   Future<List<PullRequest>>? _loadingOpen;
 
   /// The last pull request whose files were loaded.
-  ({Revision revision, _Comparison comparison, Map<String, String> diffs})?
-  _files;
+  _Files? _files;
 
   @override
   String get workspaceLabel =>
@@ -177,7 +177,10 @@ class BitbucketGitProvider implements GitProvider {
   ];
 
   @override
-  Future<List<ChangedFile>> changedFiles(Revision revision) async {
+  Future<List<ChangedFile>> changedFiles(Revision revision) async =>
+      (await _loadFiles(revision)).files;
+
+  Future<_Files> _loadFiles(Revision revision) async {
     final comparison = await _compare(revision.id, commit: revision.commit);
     final loadingDiffs = _allDiffs(comparison)..ignore();
     final files = await _diffStat(comparison, [
@@ -185,12 +188,12 @@ class BitbucketGitProvider implements GitProvider {
       'values.lines_removed',
       'values.old.path',
       'values.old.attributes',
+      'values.old.links.self.href',
       'values.new.path',
       'values.new.attributes',
     ]);
     final diffs = await loadingDiffs;
-    _files = (revision: revision, comparison: comparison, diffs: diffs);
-    return [
+    final changed = [
       for (final json in files)
         BitbucketMapping.changedFile(
           json,
@@ -198,6 +201,16 @@ class BitbucketGitProvider implements GitProvider {
           commit: revision.commit,
         ),
     ];
+    return _files = (
+      revision: revision,
+      comparison: comparison,
+      files: changed,
+      diffs: diffs,
+      oldAddresses: {
+        for (final (index, file) in changed.indexed)
+          file.path: ?BitbucketMapping.oldAddress(files[index]),
+      },
+    );
   }
 
   /// What changed in every file, by path. Empty when that is too much for one
@@ -230,19 +243,53 @@ class BitbucketGitProvider implements GitProvider {
 
   @override
   Future<String> fileContent(Revision revision, ChangedFile file) async {
-    if (file.change == FileChange.deleted) {
-      throw const GitException(GitFailure.notFound);
+    return _api.text(await _addressOf(revision, file, FileSide.now));
+  }
+
+  @override
+  Future<Uint8List> fileBytes(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  ) async => _api.bytes(await _addressOf(revision, file, side));
+
+  @override
+  Future<int> fileSize(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  ) async {
+    final address = await _addressOf(revision, file, side);
+    final about = await _api.object(
+      address.replace(queryParameters: {'format': 'meta', 'fields': 'size'}),
+    );
+    return about['size'] as int;
+  }
+
+  /// Where the content of a file is.
+  Future<Uri> _addressOf(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  ) async {
+    if (!file.hasVersion(side)) throw const GitException(GitFailure.notFound);
+    if (side == FileSide.old) {
+      // The commit where the branches parted. Nothing else tells which it is.
+      final loaded = _files;
+      final files = loaded != null && loaded.revision == revision
+          ? loaded
+          : await _loadFiles(revision);
+      return files.oldAddresses[file.path] ??
+          (throw const GitException(GitFailure.notFound));
     }
     final comparison = await _comparisonOf(revision);
-    return _api.text(
-      BitbucketApi.url([
-        'repositories',
-        ...comparison.sourceRepository.split('/'),
-        'src',
-        comparison.sourceCommit,
-        ...file.path.split('/'),
-      ]),
-    );
+    return BitbucketApi.url([
+      'repositories',
+      ...comparison.sourceRepository.split('/'),
+      'src',
+      comparison.sourceCommit,
+      ...file.path.split('/'),
+    ]);
   }
 
   Future<_Comparison> _comparisonOf(Revision revision) async {
@@ -448,6 +495,19 @@ class BitbucketGitProvider implements GitProvider {
         ...path,
       ], query);
 }
+
+/// What is known about the changed files of a pull request.
+typedef _Files = ({
+  Revision revision,
+  _Comparison comparison,
+  List<ChangedFile> files,
+
+  /// By path.
+  Map<String, String> diffs,
+
+  /// Where the versions before the change are, by the path after it.
+  Map<String, Uri> oldAddresses,
+});
 
 /// The commits that a pull request compares. [_address] is where Bitbucket has
 /// their changed files:

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'code_document.dart';
@@ -102,15 +104,25 @@ class CodeSelectionController extends ChangeNotifier {
     final text = line.endsWith('\r')
         ? line.substring(0, line.length - 1)
         : line;
-    for (final match in _word.allMatches(text)) {
-      if (position.offset < match.end || match.end == text.length) {
+    if (text.isEmpty) return (position, position);
+    final offset = math.min(position.offset, text.length);
+    // Looks only as far as needed, because a line can be very long.
+    for (var reach = 100; ; reach *= 4) {
+      final from = math.max(0, offset - reach);
+      final to = math.min(text.length, offset + reach);
+      final match = _word
+          .allMatches(text.substring(from, to))
+          .firstWhere((m) => offset < from + m.end || from + m.end == to);
+      final start = from + match.start, end = from + match.end;
+      // One more character, because an emoji may be cut in half there.
+      if ((from == 0 || start > from + 1) &&
+          (to == text.length || end < to - 1)) {
         return (
-          CodePosition(position.line, match.start),
-          CodePosition(position.line, match.end),
+          CodePosition(position.line, start),
+          CodePosition(position.line, end),
         );
       }
     }
-    return (position, position);
   }
 
   /// The selected part of a line, or null when the line is not selected.

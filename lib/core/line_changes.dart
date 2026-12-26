@@ -12,6 +12,9 @@ class Replacement {
   static const _mostPairs = 10000;
   static const _mostCharacters = 10000000;
 
+  /// Finding the words of a longer line would take too long.
+  static const _longestInWords = 50000;
+
   final List<String> _removed;
   final List<String> _added;
 
@@ -20,9 +23,11 @@ class Replacement {
   List<TextPart> newPartsOf(int index) {
     if (_matched case final matched?) return matched[index];
     // Such large changes often do the same to every line.
-    return index < _removed.length
-        ? _compare(_Line(_removed[index]), _Line(_added[index])).parts
-        : const [];
+    if (index >= _removed.length) return const [];
+    final old = _removed[index], now = _added[index];
+    return math.max(old.length, now.length) > _longestInWords
+        ? _compareEnds(old, now)
+        : _compare(_Line(old), _Line(now)).parts;
   }
 
   /// Null when there is too much to compare every line with every other.
@@ -32,7 +37,8 @@ class Replacement {
     int size(List<String> lines) =>
         lines.fold(0, (sum, line) => sum + line.length);
     if (_removed.length * _added.length > _mostPairs ||
-        size(_removed) * size(_added) > _mostCharacters) {
+        size(_removed) * size(_added) > _mostCharacters ||
+        _removed.followedBy(_added).any((l) => l.length > _longestInWords)) {
       return null;
     }
     final old = [for (final text in _removed) _Line(text)];
@@ -43,7 +49,7 @@ class Replacement {
     ];
     final parts = List.filled(now.length, const <TextPart>[]);
     // The pairs, in order, that have the most text in common.
-    for (final (i, j) in _bestMatches(
+    for (final (i, j) in bestMatches(
       old.length,
       now.length,
       (i, j) => pairs[i][j].common,
@@ -103,7 +109,7 @@ int _lettersIn(String text) => text.replaceAll(_spaces, '').length;
   final matches = [
     // Longer lines are data, where words in common say little.
     if (oldCount * newCount <= 10000)
-      for (final (i, j) in _bestMatches(oldCount, newCount, (i, j) {
+      for (final (i, j) in bestMatches(oldCount, newCount, (i, j) {
         final word = a[start + i];
         if (word != b[start + j]) return 0;
         return word.trim().isEmpty ? 1 : 2 * word.length;
@@ -143,6 +149,29 @@ int _lettersIn(String text) => text.replaceAll(_spaces, '').length;
   return (parts: parts, common: common);
 }
 
+/// Everything between the first and the last difference of two very long lines.
+/// Like in [_compare], half of the text has to be the same.
+List<TextPart> _compareEnds(String old, String now) {
+  final shorter = math.min(old.length, now.length);
+  var start = 0, end = 0;
+  while (start < shorter && old.codeUnitAt(start) == now.codeUnitAt(start)) {
+    start++;
+  }
+  while (end < shorter - start &&
+      old.codeUnitAt(old.length - 1 - end) ==
+          now.codeUnitAt(now.length - 1 - end)) {
+    end++;
+  }
+  // Never cuts through an emoji.
+  if (_isSecondHalf(now, start)) start--;
+  if (_isSecondHalf(now, now.length - end)) end--;
+  if ((start + end) * 4 < old.length + now.length ||
+      start + end == now.length) {
+    return const [];
+  }
+  return [(start: start, end: now.length - end)];
+}
+
 /// What is new between [start] and [end] in [text], where [old] was before.
 TextPart? _newPart(String old, String text, int start, int end) {
   final shorter = math.min(old.length, end - start);
@@ -170,7 +199,7 @@ bool _isSecondHalf(String text, int at) =>
 
 /// Pairs items of two lists without changing their order, so that the sum of
 /// [gain] is as high as possible. Items with a gain of 0 are never a pair.
-List<(int, int)> _bestMatches(
+List<(int, int)> bestMatches(
   int oldCount,
   int newCount,
   int Function(int i, int j) gain,

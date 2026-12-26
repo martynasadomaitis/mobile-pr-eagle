@@ -18,6 +18,13 @@ import 'code_rows.dart';
 import 'code_selection.dart';
 import 'sliver_rows.dart';
 
+/// What the arrows and the zoom button of a [CodeViewController] control.
+abstract interface class ViewedChanges {
+  /// Moves to the next change, or to the previous one when [step] is -1.
+  void goToChange(int step);
+  void resetZoom();
+}
+
 /// Connects a toolbar to the [CodeView] it belongs to. A view that replaces
 /// another one with the same controller keeps its zoom and place in the file.
 class CodeViewController extends ChangeNotifier {
@@ -26,8 +33,11 @@ class CodeViewController extends ChangeNotifier {
   /// Called when the reader has chosen another [zoom].
   final ValueChanged<double>? onZoom;
 
-  CodeViewState? _view;
+  ViewedChanges? _view;
   _Place? _place;
+
+  /// The place in the preview of a document, which counts blocks, not lines.
+  int? documentPlace;
 
   double _zoom;
   bool _toolbarVisible = true;
@@ -44,12 +54,12 @@ class CodeViewController extends ChangeNotifier {
   void resetZoom() {
     // Without code on screen, the next code starts at this zoom.
     final view = _view;
-    view == null ? _update(zoom: 1) : view.resetZoom();
+    view == null ? update(zoom: 1) : view.resetZoom();
     onZoom?.call(1);
   }
 
-  void previousChange() => _view?._goToChange(-1);
-  void nextChange() => _view?._goToChange(1);
+  void previousChange() => _view?.goToChange(-1);
+  void nextChange() => _view?.goToChange(1);
 
   bool _isDisposed = false;
 
@@ -59,7 +69,10 @@ class CodeViewController extends ChangeNotifier {
     super.dispose();
   }
 
-  void _detach(CodeViewState view) {
+  /// Lets the bars control [view], which [update]s them.
+  void attach(ViewedChanges view) => _view = view;
+
+  void detach(ViewedChanges view) {
     if (_view != view) return;
     _view = null;
     // A message can take the place of the code. The bars then have to be there,
@@ -72,7 +85,7 @@ class CodeViewController extends ChangeNotifier {
     });
   }
 
-  void _update({
+  void update({
     double? zoom,
     bool? toolbarVisible,
     bool? hasPreviousChange,
@@ -103,6 +116,7 @@ class CodeView extends StatefulWidget {
     this.topInset = 0,
     this.bottomInset = 0,
     this.tintChanges = true,
+    this.wraps = false,
     this.split = 0.5,
     this.onSplit,
     this.onComment,
@@ -137,6 +151,10 @@ class CodeView extends StatefulWidget {
   /// Whether changed lines have a coloured background and a + or − sign, and
   /// not only a mark beside their number.
   final bool tintChanges;
+
+  /// Whether long lines continue on the next line of text, instead of scrolling
+  /// sideways. With [oldLines] they always do.
+  final bool wraps;
 
   /// The share of the width that [oldLines] get.
   final double split;
@@ -181,7 +199,9 @@ class _Segment {
   int get last => first + count - 1;
 }
 
-class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
+class CodeViewState extends State<CodeView>
+    with TickerProviderStateMixin
+    implements ViewedChanges {
   final _scrollX = ScrollController();
 
   /// The old and the new side each scroll sideways on their own.
@@ -311,14 +331,18 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   void didUpdateWidget(CodeView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?._detach(this);
+      oldWidget.controller?.detach(this);
     }
     if (oldWidget.split != widget.split && widget.split != _split) {
       _moveSplit(widget.split);
     }
     if (identical(oldWidget.lines, widget.lines) &&
         identical(oldWidget.oldLines, widget.oldLines)) {
-      void replace() => _segments = _buildSegments();
+      void replace() {
+        if (oldWidget.wraps != widget.wraps) _updateRows();
+        _segments = _buildSegments();
+      }
+
       // Comments that arrive late must not move the code. At the very top they
       // may, or a message there would stay out of sight.
       !_scrollY.hasClients || _y <= 0 ? replace() : _keepingPlace(replace);
@@ -336,7 +360,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
         // Usually only colours have arrived, so the arrows go on from here.
         final current = _currentChange, flashed = _flashed;
         final count = _changes.length;
-        replace();
+        oldWidget.wraps == widget.wraps ? replace() : _keepingPlace(replace);
         if (_changes.length == count) {
           _currentChange = current;
           _flashed = flashed;
@@ -370,7 +394,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    widget.controller?._detach(this);
+    widget.controller?.detach(this);
     _autoScroll.dispose();
     _flashTime.dispose();
     selection.dispose();
@@ -406,6 +430,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   ];
 
   bool get _isSideBySide => widget.oldLines != null;
+  bool get _wraps => _isSideBySide || widget.wraps;
 
   /// The widths of the old and the new lines at 100% zoom.
   List<double> get _columnWidths => CodeMetrics.columnWidths(
@@ -414,10 +439,10 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     _split,
   );
 
-  /// Where long lines wrap, or null when they do not. The wider side decides
-  /// it for both. A narrow side scrolls sideways instead, because wrapping its
-  /// lines there would only pull the ones on the wide side apart.
-  int? get _partWidth => _isSideBySide && !_viewport.isEmpty
+  /// Where long lines wrap, or null when they do not. Of two sides, the wider
+  /// one decides it for both. A narrow side scrolls sideways instead, because
+  /// wrapping its lines there would only pull the ones on the wide side apart.
+  int? get _partWidth => _wraps && !_viewport.isEmpty
       ? _metrics!.partWidth(_columnWidths.reduce(math.max))
       : null;
 
@@ -459,7 +484,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   }
 
   void _attachController() {
-    widget.controller?._view = this;
+    widget.controller?.attach(this);
     _updateAfterLayout();
   }
 
@@ -470,7 +495,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     _layoutUpdatePending = true;
     _afterFrame(() {
       _layoutUpdatePending = false;
-      widget.controller?._update(zoom: _zoom);
+      widget.controller?.update(zoom: _zoom);
       _updateToolbar();
       _layoutChanged.notify();
       // Showing it again moves it to the new place.
@@ -592,29 +617,27 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   void _revealFocus() {
     if (_movedAfterLayout) return _afterFrame(_revealFocus);
     if (_pinching || !_scrollY.hasClients) return;
-    final double top, bottom;
+    final from = widget.topInset;
+    final end = _viewport.height - widget.bottomInset - 8;
+    final to = widget.isFocusHigh ? (from + end) / 2 : end;
+    final double by;
     final area = _area.currentContext?.findRenderObject();
     final inset = widget.focusedInset?.currentContext?.findRenderObject();
     if (inset is RenderBox && area != null) {
-      top = inset.localToGlobal(Offset.zero, ancestor: area).dy;
-      bottom = top + inset.size.height;
+      final top = inset.localToGlobal(Offset.zero, ancestor: area).dy;
+      by = scrollToShow(top, top + inset.size.height, from: from, to: to);
     } else if (widget.focus case (
       final first,
       final last,
     ) when last < _rows.length) {
-      top = _topOfRow(first) - _y;
-      bottom = _bottomOfRow(last) - _y;
+      final top = _topOfRow(first) - _y, bottom = _bottomOfRow(last) - _y;
+      // The reader may be in the middle of a very tall line, and stays there.
+      by = bottom - top > to - from
+          ? 0.0.clamp(top - from, bottom - to)
+          : scrollToShow(top, bottom, from: from, to: to);
     } else {
       return;
     }
-    final from = widget.topInset;
-    final end = _viewport.height - widget.bottomInset - 8;
-    final by = scrollToShow(
-      top,
-      bottom,
-      from: from,
-      to: widget.isFocusHigh ? (from + end) / 2 : end,
-    );
     final offset = (_y + by).clamp(0.0, _maxY);
     if ((offset - _y).abs() > 1) _scrollY.jumpTo(offset);
   }
@@ -693,7 +716,8 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     return index >= 0 && index < _changes.length ? index : null;
   }
 
-  void _goToChange(int step) {
+  @override
+  void goToChange(int step) {
     final change = _changeFrom(step);
     if (change != null) _moveToChange(change);
   }
@@ -724,7 +748,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   void _updateToolbar() {
     final controller = widget.controller;
     if (controller == null || !_scrollY.hasClients) return;
-    controller._update(
+    controller.update(
       toolbarVisible: _barScroll.showsBars(
         nowShown: controller.toolbarVisible,
         offset: _y,
@@ -1129,10 +1153,11 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
       final maxX = (_contentOf(column) - width) * _zoom;
       move(_scrollOf(column), x.clamp(0.0, math.max(0, maxX)));
     }
-    widget.controller?._update(zoom: zoom);
+    widget.controller?.update(zoom: zoom);
     _updateAfterLayout();
   }
 
+  @override
   void resetZoom() {
     if (_zoom == 1) return;
     final change = _isScrolling ? _currentChange : null;
@@ -1158,8 +1183,8 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
 
   /// The width at 100% zoom of the code in a column. It is more than the width
   /// of the column when that has to scroll sideways.
-  double _contentOf(int column) => _isSideBySide
-      // Lines wrap at the width of the wider side.
+  double _contentOf(int column) => _wraps
+      // Of two sides, lines wrap at the width of the wider one.
       ? math.min(_contentWidths[column], _columnWidths.reduce(math.max))
       : _contentWidths[column];
 
@@ -1411,8 +1436,8 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
               _updateRows();
             }
 
-            // Only side by side wraps, so only there lines move.
-            if (_isSideBySide && viewport.width != _viewport.width) {
+            // Lines that wrap move.
+            if (_wraps && viewport.width != _viewport.width) {
               _keepingPlace(resize);
             } else {
               resize();
@@ -1538,10 +1563,10 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
                           for (final segment in _segments) ...[
                             SliverRows(
                               rows: _rows,
-                              first: segment.first,
-                              count: segment.count,
+                              firstRow: segment.first,
+                              rowCount: segment.count,
                               lineHeight: _lineHeight,
-                              rowBuilder: (_, row) => _buildRow(row),
+                              builder: _buildRow,
                             ),
                             if (segment.inset != null)
                               SliverToBoxAdapter(
@@ -1632,30 +1657,42 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     return rows != null && row >= rows.$1 && row <= rows.$2 ? _flash : null;
   }
 
-  Widget _buildRow(int row) => Semantics(
+  /// What a screen reader says for a piece of a line. Nearly every line is in
+  /// one piece.
+  String _spoken(CodeLine line, RowPiece piece) {
+    final parts = _rows.partsOf(line);
+    if (parts.length <= CodeRows.pieceHeight) {
+      return piece.first == 0 ? line.text : '';
+    }
+    int start(int part) =>
+        part < parts.length ? parts[part] : line.display.length;
+    return line.display.substring(start(piece.first), start(piece.end));
+  }
+
+  Widget _buildRow(RowPiece piece) => Semantics(
     // Unchanged lines are the same on both sides.
     label: {
       for (final lines in _rows.columns)
-        if (lines[row] case final line?)
+        if (lines[piece.row] case final line?)
           switch (line.kind) {
-            LineKind.context => line.text,
-            LineKind.added => 'Added: ${line.text}',
-            LineKind.removed => 'Removed: ${line.text}',
+            LineKind.context => _spoken(line, piece),
+            LineKind.added => 'Added: ${_spoken(line, piece)}',
+            LineKind.removed => 'Removed: ${_spoken(line, piece)}',
           },
     }.join('\n'),
     customSemanticsActions: {
       if (widget.onComment case final onComment?)
         const CustomSemanticsAction(label: 'Comment on this line'): () =>
             onComment(
-              widget.lines[row] == null ? 0 : _rows.columns.length - 1,
-              row,
-              row,
+              widget.lines[piece.row] == null ? 0 : _rows.columns.length - 1,
+              piece.row,
+              piece.row,
             ),
     },
     child: CustomPaint(
       size: Size.infinite,
       painter: CodeRowPainter(
-        index: row,
+        piece: piece,
         rows: _rows,
         zoom: _zoom,
         cache: _cache,
@@ -1663,7 +1700,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
         tintChanges: widget.tintChanges,
         split: _split,
         sideScrolls: _isSideBySide ? _sideScrolls : const [],
-        flash: _lightOf(row),
+        flash: _lightOf(piece.row),
       ),
     ),
   );

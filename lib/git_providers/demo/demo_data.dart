@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import '../../core/models.dart';
 import 'demo_code.dart';
 import 'demo_comments.dart';
 import 'demo_files.dart';
+import 'demo_images.dart';
 import 'demo_people.dart';
 
 const demoWorkspace = 'acme-pay';
@@ -291,16 +294,16 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         comments: 100,
       ),
       files: [
-        generatedFile('assets/icons/arrow.svg', 3, 3),
-        binaryFile('assets/images/logo.png', FileChange.modified),
-        binaryFile('assets/images/old-banner.png', FileChange.deleted),
-        generatedFile(
-          'assets/icons/trash.svg',
-          0,
-          0,
-          change: FileChange.renamed,
-          oldPath: 'assets/icons/bin.svg',
+        arrowFile,
+        minifiedFile,
+        binaryFile(
+          'assets/fonts/icons.woff2',
+          old: Uint8List(49356),
+          now: Uint8List(52633),
         ),
+        binaryFile('assets/images/logo.png', old: oldLogo, now: newLogo),
+        binaryFile('assets/images/old-banner.png', old: oldBanner),
+        trashFile,
         generatedFile(
           'src/icons/Icon.tsx',
           12,

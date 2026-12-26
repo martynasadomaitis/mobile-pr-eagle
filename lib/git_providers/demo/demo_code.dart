@@ -32,7 +32,8 @@ final webhookFiles = [
  
  ## Delivery
  
- Answer with a **2xx** status within 10 seconds.
+-Answer with a **2xx** status within 30 seconds.
++Answer with a **2xx** status within 10 seconds.
 +
 +A delivery that fails is tried again up to 5 times. The wait doubles after
 +each attempt: 1 s, 2 s, 4 s, 8 s and 16 s.
@@ -41,7 +42,12 @@ final webhookFiles = [
  
  ## Signature
  
- Every request has an `X-Signature` header.'''),
+ Every request has an `X-Signature` header. To check it:
+ 
+ 1. Take the body as it was sent.
++1. Put the time from the `X-Sent-At` header before it.
+ 1. Sign it with your secret key.
+ 1. Compare the result with the header.'''),
   writtenFile('src/config/webhooks.ts', r'''
 
  import { env } from './env';
@@ -148,3 +154,48 @@ final webhookFiles = [
  }'''),
   generatedFile('test/webhooks/deliver.test.ts', 34, 14),
 ];
+
+final arrowFile = writtenFile('assets/icons/arrow.svg', '''
+
+ <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+-  <circle cx="24" cy="24" r="22" fill="#5B7083"/>
+-  <path d="M14 24h18" stroke="#FFFFFF" stroke-width="3"/>
+-  <path d="M26 16l8 8-8 8" fill="none" stroke="#FFFFFF" stroke-width="3"/>
++  <rect x="2" y="2" width="44" height="44" rx="12" fill="#17324D"/>
++  <path d="M12 24h20" stroke="#FFC22E" stroke-width="5"/>
++  <path d="M24 13l11 11-11 11" fill="none" stroke="#FFC22E" stroke-width="5"/>
+ </svg>''');
+
+final trashFile = writtenFile(
+  'assets/icons/trash.svg',
+  '''
+
+ <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+   <path d="M4 7h16M10 3h4M6 7l1 14h10l1-14" fill="none" stroke="#1B1815"/>
+ </svg>''',
+  change: FileChange.renamed,
+  oldPath: 'assets/icons/bin.svg',
+);
+
+/// All in one line, as tools write it.
+final minifiedFile = DemoFile(
+  const ChangedFile(
+    path: 'assets/icons/names.min.json',
+    change: FileChange.modified,
+    fingerprint: 'names.min.json',
+    lines: (added: 1, removed: 1),
+  ),
+  endsWithBreak: false,
+  lines: () {
+    String line(String middle) => [
+      '{"icons":[',
+      for (var i = 0; i < 1000; i++)
+        i == 3 ? middle : '{"name":"icon-$i","size":${16 + i % 3 * 8}},',
+      '{"name":"zoom","size":24}]}',
+    ].join();
+    return [
+      '-${line('{"name":"bin","size":16},')}',
+      '+${line('{"name":"trash","size":24},')}',
+    ];
+  },
+);

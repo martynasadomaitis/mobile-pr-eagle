@@ -60,7 +60,7 @@ void main() {
       expect(find.textContaining(_webhooks), findsOne);
       expect(find.text('billing-api #482'), findsOne);
       expect(find.text('25 min'), findsOne);
-      expect(find.text('+86 −23'), findsOne);
+      expect(find.text('+88 −24'), findsOne);
       expect(find.text('Needs your review'), findsAtLeast(2));
       expect(find.text('Build failed'), findsOne);
 
@@ -116,10 +116,10 @@ void main() {
     ) async {
       final provider = _FlakyProvider()..failLineCounts = true;
       await openApp(tester, provider: provider);
-      expect(find.text('+86 −23'), findsNothing);
+      expect(find.text('+88 −24'), findsNothing);
       provider.failLineCounts = false;
       await pullDown(tester, find.byType(ListView));
-      expect(find.text('+86 −23'), findsOne);
+      expect(find.text('+88 −24'), findsOne);
 
       // Only the list of another tab fails, which is told as well.
       provider.failMine = true;

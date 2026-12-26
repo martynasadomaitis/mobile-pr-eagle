@@ -19,6 +19,12 @@
 - In an added line that replaces a similar one, the new characters are highlighted. A line that is new as a whole has no such highlight.
 - A file name that does not fit in the toolbar gets smaller, up to a point.
 - A button in the viewer marks the file as reviewed or unreviewed.
+- Image files can be viewed and compared: the old and the new image both show.
+- Transparent areas of an image show as white.
+- An SVG file shows either as code or as the drawn image.
+- A Markdown file also has a preview, which compares the old and the new document as they look to a reader.
+- For any binary file, the comparison shows how the file size has changed.
+- A toolbar button turns word wrap on. Files with one big line need it.
 
 ## Implementation
 
@@ -41,12 +47,43 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - The diffs leave out most unchanged lines. A row in their place opens all of them, and hides them again. For more than 40 lines, it can also add 20 at either end.
 - The toolbar button shows all of them in every file, without those rows, and turns yellow. A file then opens at its first line, once it has loaded. If it cannot load or is too large, the diff shows with its rows. Turning the button on or tapping a row then tries again and says why. Turning the button off also hides lines that were opened by hand. New files, deleted files, renames without changes and the full file have nothing to hide, so the button is not there.
 - A note shows where the old or the new file ends without a line break, because Git counts that as a difference.
-- Binary files, renames without changes, and files with more than 20,000 changed lines, 3 million characters or a line of 20,000 characters show a message instead. Side by side also needs lines of at most 5,000 characters, because wrapping longer ones is slow.
-- Git does not say that a renamed file is binary, so the full file also checks for zero characters near its start.
+- Renames without changes, and files with more than 20,000 changed lines, 3 million characters or a line of a million characters show a message instead. Long lines need wrapping (see below).
+- Git does not say that a renamed file is binary, so the full file also checks for zero characters near its start. It then shows the sizes.
+
+**Wrapping**
+
+- The toolbar button wraps lines at the width of the screen, in the unified view and the full file. It turns yellow, and the choice is remembered for every file. Side by side always wraps, so the button is not there.
+- Wrapping keeps the place in the file. Zooming wraps the lines again for the new size.
+- A line of more than 20,000 characters shows only when it is wrapped, because a line that scrolls sideways has to be drawn as a whole. Until then, a message has a "Wrap lines" button.
+- `CodeRows` cuts a very tall row into pieces of 40 lines of text. Only the pieces on screen are built and drawn, so a file of one line with a million characters scrolls like any other.
+- In lines of more than 50,000 characters, everything between the first and the last difference counts as new. Finding single words would take too long.
+- The arrows lead to changed lines, not to places inside a long one.
+
+**Images and other binary files**
+
+- `ImageComparison` shows the old image above the new one, or beside it in landscape. Both have the same scale, so a change in size is visible. Pinching zooms and moves both together. Turning the phone starts again without zoom. A new or deleted image has only one version.
+- Above each image are its size in pixels, its file size, and how much that changed.
+- Transparent areas are white, in the dark theme too.
+- PNG, JPEG, GIF, WebP, BMP and ICO files count as images, by their name. So do AVIF and HEIC, which only newer phones can show. When an image cannot be shown, a message takes its place and the sizes stay.
+- Images are decoded at up to 3,000 pixels on the longer side, to save memory. A larger one is less sharp when zoomed in. Images of more than 1 MB load again after leaving them.
+- SVG files have an "Image" tab after the ones for code. One that Git takes for binary shows only as an image, and one without a size of its own only as code. It stays chosen for the next SVG file. `flutter_svg` draws them. It leaves out what it does not know, such as styles in a `<style>` element, and never loads anything from the internet.
+- `SizeComparison` shows the old size, the new size and the change for other binary files. It also does so for images of more than 20 MB or 50 million pixels, which would need too much memory.
+- Bitbucket gives the size without the content. The old version is the one at the commit where the branches parted, as in the diff. The list of changed files has its address.
+
+**Markdown preview**
+
+- Markdown files have a "Preview" tab after the ones for code. It stays chosen for the next file with a preview, which is the image of an SVG file.
+- `compareBlocks` pairs the blocks of both documents: headings, paragraphs, tables, code blocks and single items of a list. A block has changed when it looks different. Breaking the same text into other lines, or empty lines in a list, change nothing. In very long documents, blocks that are there only once are paired first (`_onlyOnce`).
+- In landscape (`MarkdownComparison`), the old document is on the left and the new one on the right, with the same blocks beside each other. In portrait, the old version of a changed part is above the new one, and the rest shows once. Colours are the same as in code. Single changed words are not marked.
+- A new or deleted file shows once, without colours.
+- The arrows, the yellow light on a change and the hiding bars work as in code. Only blocks near the screen are built, so their heights are not known before. An arrow to a far change therefore starts the list again at that place (`_start`), instead of scrolling there. The other views of the file do not lose the place.
+- Text can be selected. In landscape, a selection over several blocks has the text of both sides. The preview cannot be zoomed or commented on, which the other tabs are for.
+- `MarkdownText` draws it, like descriptions and comments. Images show as their description, HTML shows as it was typed, and only web links open. A paragraph with more than 2,000 formatted parts shows as plain text, because drawing it would take seconds. Settings between `---` lines at the start show as code.
+- Files are read in the background. A file of more than 500 KB shows only its sizes.
 
 **Toolbar and scrollbars**
 
-- `StoredSetting` keeps the zoom, the separator and the choice of unchanged lines on the phone, so they also apply after a restart.
+- `StoredSetting` keeps the zoom, the separator and the choices of unchanged lines and of wrapping on the phone, so they also apply after a restart.
 - The toolbar (`CodeToolbar`, built from the shared `Toolbar`) lies over the code in rows of 40 px. Portrait has a second row with the views and "Mark reviewed", and a bar at the bottom to move between files. Landscape fits everything in one row. `ToolbarScreen` hides the phone's status bar there.
 - A long file name goes down from 15 to 11 px. If it still does not fit, its end is cut off.
 - The bars slide away after scrolling down 24 px. They return after scrolling up 72 px and at both ends of the file, without moving the code. `BarScroll` measures this from the furthest place reached, so moving back and forth over less does nothing. Several short drags count together. With a screen reader, the bars always stay.
@@ -69,8 +106,8 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 
 **Zoom and selection**
 
-- `CodeView` draws each line itself and gives all lines of text the same height. In side by side, `CodeRows` finds where lines wrap by counting characters. The position of any line is therefore known without laying out the file. `SliverRows` uses that to build only the visible lines.
-- Pinching scales the drawing, so text stays sharp. The code under the fingers stays in place. Side by side wraps the lines again for the new size. Zoom runs from 60% to 250% and settles on 100% when it ends close to it.
+- `CodeView` draws each line itself and gives all lines of text the same height. `CodeRows` finds where lines wrap by counting characters. The position of any line is therefore known without laying out the file. `SliverRows` uses that to build only the visible lines.
+- Pinching scales the drawing, so text stays sharp. The code under the fingers stays in place. Zoom runs from 60% to 250% and settles on 100% when it ends close to it.
 - Line numbers, signs and code scroll sideways as one, in side by side for each side. Rows between the lines always stay in view at the width of the screen.
 - A long press selects a word. Dragging on, or dragging a handle, extends the selection. The code scrolls along when the finger moves towards an edge.
 - The selection is stored as positions in the source text (`CodeSelectionController`). Copied text keeps its line breaks and tabs, and never includes line numbers, signs or comments.

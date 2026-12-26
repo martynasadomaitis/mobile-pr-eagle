@@ -123,7 +123,19 @@ class CodeLayoutCache {
       at = end;
     }
 
-    for (final span in line.spans) {
+    // The spans of a very long line are many, so the first one is found by
+    // halving.
+    final spans = line.spans;
+    var low = 0, high = spans.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (line.toDisplay(spans[middle].end) <= from) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    for (final span in spans.skip(low)) {
       if (at >= to) break;
       add(line.toDisplay(span.start));
       add(line.toDisplay(span.end), colors.forScope(span.scope));
@@ -160,10 +172,11 @@ CodePart partOf(
 }
 
 /// Draws one row: change bar, line number, + or − sign and code. Side by side,
-/// it does so for the old and the new line.
+/// it does so for the old and the new line. Only a piece of the row is drawn if
+/// it is very tall.
 class CodeRowPainter extends CustomPainter {
   CodeRowPainter({
-    required this.index,
+    required this.piece,
     required this.rows,
     required this.zoom,
     required this.cache,
@@ -174,7 +187,7 @@ class CodeRowPainter extends CustomPainter {
     this.flash,
   }) : super(repaint: Listenable.merge([selection, ...sideScrolls, ?flash]));
 
-  final int index;
+  final RowPiece piece;
   final CodeRows rows;
   final double zoom;
   final CodeLayoutCache cache;
@@ -196,6 +209,7 @@ class CodeRowPainter extends CustomPainter {
   Color _lit(Color color) =>
       Color.lerp(color, AppColors.beak, _colors.flash * (flash?.value ?? 0))!;
 
+  int get index => piece.row;
   CodeMetrics get _metrics => cache.metrics;
   CodeColors get _colors => cache.colors;
 
@@ -205,6 +219,7 @@ class CodeRowPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.scale(zoom);
+    canvas.translate(0, -piece.first * _metrics.lineHeight);
     const gap = CodeMetrics.columnGap;
     final width = size.width / zoom;
     final widths = CodeMetrics.columnWidths(width, columns.length, split);
@@ -251,7 +266,7 @@ class CodeRowPainter extends CustomPainter {
 
     final range = selection.column == column ? selection.rangeIn(index) : null;
     final parts = rows.partsOf(line).length;
-    for (var i = 0; i < parts; i++) {
+    for (var i = piece.first; i < math.min(piece.end, parts); i++) {
       final part = partOf(line, i, rows, cache);
       final top = i * height;
       void fill(int start, int end, Color color, {bool continues = false}) {
@@ -380,7 +395,7 @@ class CodeRowPainter extends CustomPainter {
   bool shouldRepaint(CodeRowPainter old) =>
       old.zoom != zoom ||
       old.rows != rows ||
-      old.index != index ||
+      old.piece != piece ||
       old.cache != cache ||
       old.split != split ||
       old.sideScrolls != sideScrolls ||

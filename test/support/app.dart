@@ -7,6 +7,8 @@ import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/app.dart';
+import 'package:pr_eagle/core/markdown.dart';
+import 'package:pr_eagle/features/code_viewer/file_versions.dart';
 import 'package:pr_eagle/core/highlight/highlighter.dart';
 import 'package:pr_eagle/git_providers/account.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
@@ -138,6 +140,10 @@ final colorsAtOnce = highlightProvider.overrideWithValue(
   (code, language) async => highlight(code, language),
 );
 
+final documentsAtOnce = documentReaderProvider.overrideWithValue(
+  markdownBlocks,
+);
+
 /// Starts the whole app on demo data that answers at once.
 Future<DemoGitProvider> openApp(
   WidgetTester tester, {
@@ -160,6 +166,7 @@ Future<DemoGitProvider> openApp(
         ),
         gitProviderProvider.overrideWithValue(provider),
         colorsAtOnce,
+        documentsAtOnce,
       ],
       child: const PrEagleApp(),
     ),
@@ -190,6 +197,7 @@ Future<void> openBitbucket(
         ),
         httpClientProvider.overrideWithValue(site.client),
         colorsAtOnce,
+        documentsAtOnce,
       ],
       child: const PrEagleApp(),
     ),
@@ -209,6 +217,27 @@ Finder fileRow(String file) => find
       matching: find.textContaining(file),
     )
     .last;
+
+/// Waits for images on screen. They load outside the time of a test.
+Future<void> waitForImages(WidgetTester tester) async {
+  final waiting = find.byType(CircularProgressIndicator);
+  for (var i = 0; i < 40; i++) {
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(milliseconds: 50));
+    if (i > 10 && waiting.evaluate().isEmpty) break;
+  }
+  await tester.runAsync(() async {
+    for (final image in find.byType(Image).evaluate().toList()) {
+      // The screen itself tells when one is broken.
+      await precacheImage(
+        (image.widget as Image).image,
+        image,
+        onError: (_, _) {},
+      );
+    }
+  });
+  await tester.pumpAndSettle();
+}
 
 /// Pulls the visible list down to refresh it.
 Future<void> pullDown(WidgetTester tester, Finder list) async {

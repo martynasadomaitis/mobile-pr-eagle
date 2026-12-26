@@ -122,20 +122,20 @@ class CodeLine {
     return _parts;
   }
 
+  /// Whether every character is a single code unit, without accents to combine.
+  late final bool _isSimple = display.codeUnits.every((unit) => unit < 0x300);
+
   List<int> _cut(int width) {
     final parts = [0];
     var used = 0, at = 0;
     // The last place after a space, and the columns used up to there.
-    int? space, usedAtSpace;
+    int? space;
+    var usedAtSpace = 0;
     var hasText = false;
-    // Never cuts through an emoji or an accented letter.
-    for (final character in display.characters) {
-      final size = character.length == 1
-          ? _columnsOf(character.codeUnitAt(0))
-          : character.codeUnits.fold(0, (sum, u) => sum + _columnsOf(u));
+    void add(int length, int size, {required bool isSpace}) {
       if (used + size > width && at > parts.last) {
         // Cutting at a space close to the start would waste most of the row.
-        if (space != null && usedAtSpace! * 3 > width) {
+        if (space case final space? when usedAtSpace * 3 > width) {
           parts.add(space);
           used -= usedAtSpace;
         } else {
@@ -145,13 +145,29 @@ class CodeLine {
         space = null;
       }
       used += size;
-      at += character.length;
-      if (character != ' ') {
+      at += length;
+      if (!isSpace) {
         hasText = true;
       } else if (hasText) {
         space = at;
         usedAtSpace = used;
       }
+    }
+
+    if (_isSimple) {
+      // Much faster, which matters while pinching a file of one long line.
+      for (final unit in display.codeUnits) {
+        add(1, 1, isSpace: unit == 0x20);
+      }
+      return parts;
+    }
+    // Never cuts through an emoji or an accented letter.
+    for (final character in display.characters) {
+      add(
+        character.length,
+        character.codeUnits.fold(0, (sum, unit) => sum + _columnsOf(unit)),
+        isSpace: character == ' ',
+      );
     }
     return parts;
   }

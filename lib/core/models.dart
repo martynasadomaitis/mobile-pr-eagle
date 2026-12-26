@@ -209,9 +209,33 @@ class ChangedFile {
 
   String get name => path.split('/').last;
 
+  String get _extension => name.split('.').last.toLowerCase();
+
+  /// Whether it is an image made of pixels, by its name.
+  bool get isPhoto => const {
+    'png',
+    'jpg',
+    'jpeg',
+    'gif',
+    'webp',
+    'bmp',
+    'ico',
+    'avif',
+    'heic',
+    'heif',
+  }.contains(_extension);
+
+  /// Whether it is a drawing that is written as text.
+  bool get isSvg => _extension == 'svg';
+
+  bool get isMarkdown =>
+      const {'md', 'markdown', 'mdown', 'mkd'}.contains(_extension);
+
+  bool hasVersion(FileSide side) =>
+      change != (side == FileSide.old ? FileChange.added : FileChange.deleted);
+
   /// Whether there is an old version to compare with a new one.
-  bool get hasBothVersions =>
-      change != FileChange.added && change != FileChange.deleted;
+  bool get hasBothVersions => FileSide.values.every(hasVersion);
 
   /// Files with the same diff are equal, also after loading them again.
   @override

@@ -1,7 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/router.dart';
+import 'package:pr_eagle/app/widgets/toolbar.dart';
 import 'package:pr_eagle/core/models.dart';
 import 'package:pr_eagle/features/code_viewer/code_document.dart';
 import 'package:pr_eagle/features/code_viewer/code_toolbar.dart';
@@ -9,6 +14,7 @@ import 'package:pr_eagle/features/code_viewer/code_view.dart';
 import 'package:pr_eagle/features/code_viewer/file_viewer_screen.dart';
 import 'package:pr_eagle/features/code_viewer/gap_row.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
+import 'package:pr_eagle/git_providers/demo/demo_images.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
 
 import '../support/app.dart';
@@ -28,6 +34,36 @@ class _ChangingProvider extends DemoGitProvider {
   /// The commit of every diff that was asked for.
   final diffsAt = <String>[];
   int contentRequests = 0;
+
+  /// Every version of every file.
+  Uint8List? bytes;
+
+  /// Every file before and after the change.
+  (String, String)? documents;
+  bool bytesAreTooLarge = false;
+
+  /// Whether Git takes every file for binary.
+  bool isBinary = false;
+
+  @override
+  Future<Uint8List> fileBytes(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  ) async {
+    if (bytesAreTooLarge) throw const GitException(GitFailure.tooLarge);
+    if (documents case (final old, final now)?) {
+      return utf8.encode(side == FileSide.old ? old : now);
+    }
+    return bytes ?? await super.fileBytes(revision, file, side);
+  }
+
+  @override
+  Future<int> fileSize(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  ) async => (await super.fileBytes(revision, file, side)).length;
 
   @override
   Future<PullRequest> pullRequest(PullRequestId id) async {
@@ -51,6 +87,7 @@ class _ChangingProvider extends DemoGitProvider {
         oldPath: file.oldPath,
         change: file.change,
         lines: file.lines,
+        isBinary: isBinary || file.isBinary,
         fingerprint: '${file.fingerprint} ${commit ?? ''}',
       ),
   ];
@@ -70,6 +107,37 @@ class _ChangingProvider extends DemoGitProvider {
   }
 }
 
+/// A white PNG image. Few bytes, however large it is.
+Uint8List _whitePng(int width, int height) {
+  final file = BytesBuilder()..add(newLogo.take(8).toList());
+  void number(int value) =>
+      file.add((ByteData(4)..setUint32(0, value)).buffer.asUint8List());
+  void part(String name, List<int> content) {
+    final bytes = [...name.codeUnits, ...content];
+    var check = 0xFFFFFFFF;
+    for (final byte in bytes) {
+      check ^= byte;
+      for (var i = 0; i < 8; i++) {
+        check = check.isOdd ? (check >> 1) ^ 0xEDB88320 : check >> 1;
+      }
+    }
+    number(content.length);
+    file.add(bytes);
+    number(check ^ 0xFFFFFFFF);
+  }
+
+  final size = ByteData(13)
+    ..setUint32(0, width)
+    ..setUint32(4, height)
+    // One bit for each pixel.
+    ..setUint8(8, 1);
+  part('IHDR', size.buffer.asUint8List());
+  final row = [0, ...List.filled((width / 8).ceil(), 0xFF)];
+  part('IDAT', zlib.encode([for (var i = 0; i < height; i++) ...row]));
+  part('IEND', const []);
+  return file.takeBytes();
+}
+
 void main() {
   setUpAll(loadFonts);
 
@@ -83,6 +151,7 @@ void main() {
     DemoGitProvider? provider,
     void Function(DemoGitProvider provider)? prepare,
     void Function(DemoGitProvider provider)? beforeOpening,
+    bool isImage = false,
   }) async {
     provider = await openApp(
       tester,
@@ -103,7 +172,7 @@ void main() {
     await tester.pumpAndSettle();
     beforeOpening?.call(provider);
     await tester.tap(fileRow(file));
-    await tester.pumpAndSettle();
+    await (isImage ? waitForImages(tester) : tester.pumpAndSettle());
     expect(find.byType(FileViewerScreen), findsOne);
     return provider;
   }
@@ -502,7 +571,7 @@ void main() {
     await openFile(tester, 'Icon.tsx', pullRequest: 'Rename every icon');
     expect(code(tester).lines, isNotEmpty);
     for (final (file, message) in [
-      ('logo.png', 'This is not a text file.'),
+      ('icons.woff2', 'This is not a text file.'),
       ('trash.svg', 'Only the name changed. It was assets/icons/bin.svg'),
       ('a-file-name', 'Too large to show: 20200 changed lines.'),
     ]) {
@@ -523,7 +592,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(fileRow('trash.svg'));
     await tester.pumpAndSettle();
-    await tapText(tester, 'Full file');
+    await tapText(tester, 'Full');
     expect(code(tester).lines, isNotEmpty);
   });
 
@@ -640,7 +709,7 @@ void main() {
       provider: provider,
     );
     expect(find.textContaining('Only the name changed'), findsOne);
-    await tapText(tester, 'Full file');
+    await tapText(tester, 'Full');
     expect(find.text('This is not a text file.'), findsOne);
   });
 
@@ -651,27 +720,656 @@ void main() {
     );
     await openFile(tester, 'types.ts', provider: provider);
     await tapText(tester, 'Show 2 unchanged lines');
-    expect(find.text('Too large to show.'), findsOne);
+    expect(find.textContaining('without wrapping'), findsOne);
     expect(code(tester).lines, hasLength(2));
     await tapText(tester, 'Full file');
     expect(find.byType(CodeView), findsNothing);
+    await tapText(tester, 'Wrap lines');
+    expect(code(tester).lines, hasLength(3));
+    expect(code(tester).wraps, isTrue);
   });
 
-  testWidgets('long lines are shown whole, but not side by side', (
+  testWidgets('a file of one long line can be read by wrapping it', (
     tester,
   ) async {
-    final long = 'x' * 6000;
-    final provider = _ChangingProvider(
-      diff: '@@ -1 +1 @@\n-old\n+$long\n',
-      content: '$long\n',
+    await openFile(tester, 'names.min.json', pullRequest: 'Rename every icon');
+    expect(find.byType(CodeView), findsNothing);
+    await tapText(tester, 'Wrap lines');
+    final [removed!, added!] = code(tester).lines;
+    expect(removed.text.length, greaterThan(20000));
+    expect(added.newParts, isNotEmpty);
+    // Side by side it wraps anyway.
+    await turnTo(tester, landscape);
+    expect(code(tester).oldLines, hasLength(1));
+  });
+
+  testWidgets('commenting on a very tall line does not move it', (
+    tester,
+  ) async {
+    await openFile(tester, 'names.min.json', pullRequest: 'Rename every icon');
+    await tapText(tester, 'Wrap lines');
+    await tester.drag(find.byType(CodeView), const Offset(0, -5000));
+    await tester.pumpAndSettle();
+    final view = tester.state<CodeViewState>(find.byType(CodeView));
+    final corner = tester.getTopLeft(find.byType(CodeView));
+    int top() => view.positionAt(const Offset(200, 200)).offset;
+    final before = top();
+    expect(before, greaterThan(5000));
+    await tester.tapAt(corner + const Offset(12, 200));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Comment on'), findsOne);
+    expect(top(), before);
+  });
+
+  testWidgets('wrapping keeps the place when more lines appear', (
+    tester,
+  ) async {
+    // The unchanged line is too long to show without wrapping, so the colours
+    // arrive only together with it.
+    final words = 'some words ' * 12;
+    await openFile(
+      tester,
+      'types.ts',
+      provider: _ChangingProvider(
+        diff: [
+          '@@ -1,200 +1,200 @@',
+          for (var i = 1; i <= 200; i++) '-old $i $words',
+          for (var i = 1; i <= 200; i++) '+new $i $words',
+        ].join('\n'),
+        content: [
+          for (var i = 1; i <= 200; i++) 'new $i $words',
+          'x' * 25000,
+        ].join('\n'),
+      ),
     );
-    await openFile(tester, 'types.ts', provider: provider, size: landscape);
-    expect(
-      find.text('Some lines are too long to show side by side.'),
-      findsOne,
-    );
+    await tester.drag(find.byType(CodeView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    final view = tester.state<CodeViewState>(find.byType(CodeView));
+    int top() => view.positionAt(const Offset(100, 100)).line;
+    final before = top();
+    expect(before, greaterThan(100));
+    // Shows the toolbar again.
+    for (final tip in ['Wrap long lines', 'Do not wrap long lines']) {
+      tester
+          .widget<ToolbarButton>(
+            find.ancestor(
+              of: find.byTooltip(tip, skipOffstage: false),
+              matching: find.byType(ToolbarButton, skipOffstage: false),
+            ),
+          )
+          .onPressed!();
+      await tester.pumpAndSettle();
+      expect(top(), closeTo(before, 1));
+    }
+  });
+
+  testWidgets('a button wraps lines in every file', (tester) async {
+    await openFile(tester, 'deliver.ts');
+    double hiddenWidth() => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(CodeView),
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Scrollable &&
+                      widget.axisDirection == AxisDirection.right,
+                ),
+              )
+              .first,
+        )
+        .position
+        .maxScrollExtent;
+    expect(hiddenWidth(), greaterThan(0));
+    await tester.drag(find.byType(CodeView), const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Wrap long lines'));
+    await tester.pumpAndSettle();
+    expect(hiddenWidth(), 0);
+    await tapText(tester, 'Full file');
+    expect(code(tester).wraps, isTrue);
+    await tester.tap(find.byTooltip('Next file'));
+    await tester.pumpAndSettle();
+    expect(code(tester).wraps, isTrue);
+    await tester.tap(find.byTooltip('Previous file'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Diff');
+    await turnTo(tester, landscape);
+    // They always wrap there.
+    expect(code(tester).oldLines, isNotNull);
+    expect(find.byTooltip('Do not wrap long lines'), findsNothing);
     await tapText(tester, 'Unified');
-    expect(code(tester).lines, hasLength(2));
+    await tester.tap(find.byTooltip('Do not wrap long lines'));
+    await tester.pumpAndSettle();
+    expect(code(tester).wraps, isFalse);
+  });
+
+  testWidgets('the toolbar fits on a small phone held sideways', (
+    tester,
+  ) async {
+    await openFile(
+      tester,
+      'arrow.svg',
+      pullRequest: 'Rename every icon',
+      size: const Size(640, 360),
+      textScale: 1.3,
+    );
+    final a = await tester.startGesture(const Offset(200, 150));
+    final b = await tester.startGesture(const Offset(200, 200), pointer: 9);
+    await b.moveBy(const Offset(0, 50));
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    // Now it has every button that there is. Too many would be an error.
+    await tapText(tester, 'Unified');
+    for (final tip in [
+      'Reset zoom',
+      'Wrap long lines',
+      'Show all unchanged lines',
+      'Turn to portrait',
+    ]) {
+      expect(find.byTooltip(tip), findsOne);
+    }
+    expect(find.text('Image'), findsOne);
+  });
+
+  group('images', () {
+    const icons = 'Rename every icon';
+
+    testWidgets('show the old one above the new one', (tester) async {
+      await openFile(tester, 'logo.png', pullRequest: icons, isImage: true);
+      expect(find.byType(CodeView), findsNothing);
+      expect(find.textContaining('160 × 80 · 438 B'), findsOne);
+      expect(find.textContaining('240 × 120 · 524 B · +86 B'), findsOne);
+      final old = find.bySemanticsLabel('Old image');
+      final now = find.bySemanticsLabel('New image');
+      // At the same scale, so that the difference in size shows.
+      expect(tester.getSize(now).width, tester.getSize(old).width * 1.5);
+      expect(tester.getRect(old).bottom, lessThan(tester.getRect(now).top));
+      // There is no code to wrap or open.
+      for (final tip in ['Wrap long lines', 'Show all unchanged lines']) {
+        expect(find.byTooltip(tip), findsNothing);
+      }
+      expect(find.text('Diff'), findsNothing);
+
+      await turnTo(tester, landscape);
+      expect(tester.getRect(old).right, lessThan(tester.getRect(now).left));
+    });
+
+    testWidgets('zoom together', (tester) async {
+      await openFile(tester, 'logo.png', pullRequest: icons, isImage: true);
+      final old = find.bySemanticsLabel('Old image');
+      final now = find.bySemanticsLabel('New image');
+      final before = tester.getRect(old);
+      final centre = tester.getCenter(now);
+      final a = await tester.startGesture(centre - const Offset(20, 0));
+      final b = await tester.startGesture(
+        centre + const Offset(20, 0),
+        pointer: 9,
+      );
+      for (var i = 0; i < 5; i++) {
+        await a.moveBy(const Offset(-10, 0));
+        await b.moveBy(const Offset(10, 0));
+        await tester.pump();
+      }
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(old).width, greaterThan(1.5 * before.width));
+      expect(
+        tester.getRect(now).width,
+        closeTo(1.5 * tester.getRect(old).width, 0.1),
+      );
+
+      // They are elsewhere on a turned phone, so there the zoom starts again.
+      await turnTo(tester, landscape);
+      final whole = Offset.zero & landscape;
+      for (final image in [old, now]) {
+        final place = tester.getRect(image);
+        expect(whole.expandToInclude(place), whole);
+      }
+    });
+
+    testWidgets('a deleted one has only an old version', (tester) async {
+      await openFile(
+        tester,
+        'old-banner.png',
+        pullRequest: icons,
+        isImage: true,
+      );
+      expect(find.bySemanticsLabel('Old image'), findsOne);
+      expect(find.bySemanticsLabel('New image'), findsNothing);
+      expect(find.textContaining('360 × 90 · 729 B'), findsOne);
+    });
+
+    testWidgets('an SVG file shows as code or as an image', (tester) async {
+      await openFile(tester, 'arrow.svg', pullRequest: icons);
+      expect(code(tester).lines, isNotEmpty);
+      await tester.tap(find.text('Image'));
+      await waitForImages(tester);
+      expect(find.byType(CodeView), findsNothing);
+      expect(find.bySemanticsLabel('Old image'), findsOne);
+      expect(find.textContaining('48 × 48'), findsNWidgets(2));
+
+      // The next one opens as an image too, but not a file without one.
+      await tester.tap(find.byTooltip('Next file'));
+      await waitForImages(tester);
+      expect(find.text('names.min.json'), findsOne);
+      expect(find.text('Image'), findsNothing);
+      await tester.tap(find.byTooltip('Next file'));
+      await waitForImages(tester);
+      expect(find.text('trash.svg'), findsOne);
+      expect(find.bySemanticsLabel('New image'), findsOne);
+      await tapText(tester, 'Full');
+      expect(code(tester).lines, hasLength(3));
+    });
+
+    for (final file in ['logo.png', 'arrow.svg']) {
+      testWidgets('a broken $file still shows its size', (tester) async {
+        await openFile(
+          tester,
+          file,
+          pullRequest: icons,
+          provider: _ChangingProvider()..bytes = Uint8List(2048),
+          isImage: true,
+        );
+        if (file == 'arrow.svg') {
+          await tester.tap(find.text('Image'));
+          await waitForImages(tester);
+        }
+        expect(find.text('This image cannot be shown.'), findsNWidgets(2));
+        expect(find.textContaining('2 KB · Same size'), findsOne);
+      });
+    }
+
+    testWidgets('one with a good start and a broken rest', (tester) async {
+      final bytes = Uint8List.fromList(newLogo)..fillRange(144, 508, 7);
+      await openFile(
+        tester,
+        'logo.png',
+        pullRequest: icons,
+        provider: _ChangingProvider()..bytes = bytes,
+        isImage: true,
+      );
+      expect(find.textContaining('240 × 120 · 524 B'), findsNWidgets(2));
+      expect(find.text('This image cannot be shown.'), findsNWidgets(2));
+    });
+
+    testWidgets('an SVG file without a size of its own', (tester) async {
+      const drawing =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">'
+          '<circle r="5"/></svg>';
+      await openFile(
+        tester,
+        'arrow.svg',
+        pullRequest: icons,
+        provider: _ChangingProvider()
+          ..bytes = Uint8List.fromList(drawing.codeUnits),
+      );
+      await tester.tap(find.text('Image'));
+      await waitForImages(tester);
+      expect(find.text('This image cannot be shown.'), findsNWidgets(2));
+      expect(find.textContaining('Infinity'), findsNothing);
+    });
+
+    testWidgets('an SVG file that Git takes for binary has no code', (
+      tester,
+    ) async {
+      await openFile(
+        tester,
+        'arrow.svg',
+        pullRequest: icons,
+        provider: _ChangingProvider()..isBinary = true,
+        isImage: true,
+      );
+      expect(find.bySemanticsLabel('Old image'), findsOne);
+      expect(find.text('Diff'), findsNothing);
+    });
+
+    testWidgets('have the same scale with large text', (tester) async {
+      await openFile(
+        tester,
+        'logo.png',
+        pullRequest: icons,
+        textScale: 2,
+        provider: _ChangingProvider()..bytes = _whitePng(108, 240),
+        isImage: true,
+      );
+      expect(
+        tester.getSize(find.bySemanticsLabel('Old image')),
+        tester.getSize(find.bySemanticsLabel('New image')),
+      );
+    });
+
+    testWidgets('a long and very thin one', (tester) async {
+      await openFile(
+        tester,
+        'logo.png',
+        pullRequest: icons,
+        provider: _ChangingProvider()..bytes = _whitePng(2, 12000),
+        isImage: true,
+      );
+      expect(find.bySemanticsLabel('New image'), findsOne);
+      expect(find.text('This image cannot be shown.'), findsNothing);
+    });
+
+    testWidgets('one with very many pixels shows only its sizes', (
+      tester,
+    ) async {
+      await openFile(
+        tester,
+        'logo.png',
+        pullRequest: icons,
+        provider: _ChangingProvider()..bytes = _whitePng(8000, 7000),
+        isImage: true,
+      );
+      expect(
+        find.text('This image is too large to show on a phone.'),
+        findsOne,
+      );
+      expect(find.text('New size'), findsOne);
+    });
+
+    testWidgets('a very large one shows only its sizes', (tester) async {
+      await openFile(
+        tester,
+        'logo.png',
+        pullRequest: icons,
+        provider: _ChangingProvider()..bytesAreTooLarge = true,
+        isImage: true,
+      );
+      expect(
+        find.text('This image is too large to show on a phone.'),
+        findsOne,
+      );
+      for (final text in ['438 B', '524 B', '+86 B (+19.6%)']) {
+        expect(find.text(text), findsOne);
+      }
+    });
+
+    testWidgets('one that does not load can be tried again', (tester) async {
+      await openFile(
+        tester,
+        'logo.png',
+        pullRequest: icons,
+        isImage: true,
+        beforeOpening: (provider) => provider.nextFailure = GitFailure.offline,
+      );
+      expect(find.textContaining('No connection'), findsOne);
+      await tester.tap(find.text('Try again'));
+      await waitForImages(tester);
+      expect(find.bySemanticsLabel('Old image'), findsOne);
+    });
+  });
+
+  group('the preview of a Markdown file', () {
+    /// The row with this text.
+    Finder rowOf(String text) => find
+        .ancestor(
+          of: find.textContaining(text, findRichText: true),
+          matching: find.byType(CustomPaint),
+        )
+        .first;
+
+    CodeViewController controller(WidgetTester tester) =>
+        tester.widget<CodeToolbar>(find.byType(CodeToolbar)).controller;
+
+    /// A document of many paragraphs, some with other words in it.
+    String document({bool isNew = false}) => [
+      for (var i = 0; i < 300; i++)
+        i % 50 == 20
+            ? 'Paragraph $i is ${isNew ? 'new' : 'old'}'
+            : 'Paragraph $i ${'and more words ' * (i % 9)}',
+    ].join('\n\n');
+
+    Future<void> openDocument(
+      WidgetTester tester, {
+      String? old,
+      String? now,
+    }) => openFile(
+      tester,
+      'webhooks.md',
+      provider: _ChangingProvider()
+        ..documents = (old ?? document(), now ?? document(isNew: true)),
+    );
+
+    testWidgets('shows the old part above the new one, or beside it', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await openFile(tester, 'webhooks.md');
+      await tapText(tester, 'Preview');
+      expect(find.byType(CodeView), findsNothing);
+      // There is no code to wrap or open.
+      for (final tip in ['Wrap long lines', 'Show all unchanged lines']) {
+        expect(find.byTooltip(tip), findsNothing);
+      }
+      final old = rowOf('within 30 seconds'), now = rowOf('within 10 seconds');
+      expect(
+        tester.getRect(old).bottom,
+        lessThanOrEqualTo(tester.getRect(now).top),
+      );
+      expect(find.text('Webhooks', findRichText: true), findsOne);
+      expect(find.bySemanticsLabel(RegExp('Removed:')), findsOne);
+      expect(find.bySemanticsLabel(RegExp('Added:')), findsNWidgets(4));
+
+      await turnTo(tester, landscape);
+      final left = find.textContaining('30 seconds', findRichText: true);
+      final right = find.textContaining('10 seconds', findRichText: true);
+      expect(tester.getTopLeft(left).dy, tester.getTopLeft(right).dy);
+      expect(tester.getRect(left).right, lessThan(tester.getRect(right).left));
+      // Unchanged parts are on both sides.
+      expect(find.text('Webhooks', findRichText: true), findsNWidgets(2));
+      semantics.dispose();
+
+      // The next file has none.
+      await tester.tap(find.byTooltip('Next file'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CodeView), findsOne);
+      await tester.tap(find.byTooltip('Previous file'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CodeView), findsNothing);
+    });
+
+    testWidgets('the arrows lead from change to change', (tester) async {
+      await openDocument(tester);
+      await tapText(tester, 'Preview');
+      expect(controller(tester).hasPreviousChange, isFalse);
+      // Just below the toolbar of two rows.
+      Future<void> go(String tip, int paragraph) async {
+        await tester.tap(find.byTooltip(tip));
+        await tester.pumpAndSettle();
+        final top = tester.getRect(rowOf('Paragraph $paragraph is old')).top;
+        expect(top, inInclusiveRange(80, 100), reason: '$paragraph');
+      }
+
+      for (final paragraph in [20, 70, 120, 170, 220, 270]) {
+        await go('Next change', paragraph);
+      }
+      expect(controller(tester).hasNextChange, isFalse);
+      await go('Previous change', 220);
+      await go('Previous change', 170);
+      // By hand, they start from what is on screen.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 130));
+      await tester.pumpAndSettle();
+      await go('Previous change', 170);
+
+      // The top can be reached again.
+      for (var i = 0; i < 30; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, 1500));
+      }
+      await tester.pumpAndSettle();
+      final first = find.text('Paragraph 0', findRichText: true);
+      expect(tester.getTopLeft(first).dy, inInclusiveRange(80, 110));
+    });
+
+    testWidgets('the bars hide while scrolling down', (tester) async {
+      await openDocument(tester);
+      await tapText(tester, 'Preview');
+      expect(controller(tester).toolbarVisible, isTrue);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(controller(tester).toolbarVisible, isFalse);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 200));
+      await tester.pumpAndSettle();
+      expect(controller(tester).toolbarVisible, isTrue);
+    });
+
+    testWidgets('turning the phone keeps the place', (tester) async {
+      await openDocument(tester);
+      await tapText(tester, 'Preview');
+      await tester.tap(find.byTooltip('Next change'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next change'));
+      await tester.pumpAndSettle();
+      for (final size in [landscape, portrait]) {
+        await turnTo(tester, size);
+        final row = rowOf('Paragraph 70 is old');
+        expect(tester.getRect(row).top, inInclusiveRange(40, 110));
+      }
+    });
+
+    testWidgets('the arrows lead far back after scrolling by hand', (
+      tester,
+    ) async {
+      final lines = [
+        for (var i = 0; i < 1000; i++) 'Line $i ${'word ' * (i % 60)}',
+      ];
+      await openDocument(
+        tester,
+        old: ['Paragraph 1 is old', ...lines].join('\n\n'),
+        now: ['Paragraph 1 is new', ...lines].join('\n\n'),
+      );
+      await tapText(tester, 'Preview');
+      for (var i = 0; i < 12; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+        await tester.pump();
+      }
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 150));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Previous change'));
+      await tester.pumpAndSettle();
+      final top = tester.getRect(rowOf('Paragraph 1 is old')).top;
+      expect(top, inInclusiveRange(80, 100));
+      expect(controller(tester).hasPreviousChange, isFalse);
+    });
+
+    testWidgets('the other views do not lose its place', (tester) async {
+      await openDocument(tester);
+      await tapText(tester, 'Preview');
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byTooltip('Next change'));
+        await tester.pumpAndSettle();
+      }
+      await tapText(tester, 'Diff');
+      await tapText(tester, 'Preview');
+      final top = tester.getRect(rowOf('Paragraph 120 is old')).top;
+      expect(top, inInclusiveRange(80, 100));
+      // Another file starts at its top.
+      await tester.tap(find.byTooltip('Next file'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Previous file'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paragraph 0', findRichText: true), findsOne);
+    });
+
+    testWidgets('copied text keeps its paragraphs', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      await openDocument(tester, old: 'one\n\ntwo', now: 'one\n\ntwo');
+      await tapText(tester, 'Preview');
+      Offset at(String text, Alignment side) =>
+          side.withinRect(tester.getRect(find.text(text, findRichText: true)));
+      final press = await tester.startGesture(at('one', Alignment.center));
+      await tester.pump(const Duration(seconds: 1));
+      await press.moveTo(at('two', Alignment.center));
+      await press.up();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Copy');
+      expect(copied, 'one\n\ntwo');
+    });
+
+    testWidgets('an arrow to a change at the end leaves nothing empty', (
+      tester,
+    ) async {
+      await openDocument(
+        tester,
+        old: '${document()}\n\nThe old end',
+        now: '${document()}\n\nThe new end',
+      );
+      await tapText(tester, 'Preview');
+      await tester.tap(find.byTooltip('Next change'));
+      await tester.pumpAndSettle();
+      // Just above the bar with the files.
+      final end = tester.getRect(rowOf('The new end')).bottom;
+      expect(end, inInclusiveRange(780, 800));
+      expect(controller(tester).hasNextChange, isFalse);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(rowOf('The new end')).bottom, end);
+    });
+
+    testWidgets('a short document ends where it ends', (tester) async {
+      await openDocument(tester, old: 'a\n\nold', now: 'a\n\nnew');
+      await tapText(tester, 'Preview');
+      final before = tester.getRect(rowOf('old'));
+      await tester.tap(find.byTooltip('Next change'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(rowOf('old')), before);
+      expect(controller(tester).toolbarVisible, isTrue);
+    });
+
+    testWidgets('an empty one says so', (tester) async {
+      await openDocument(tester, old: '', now: '\n');
+      await tapText(tester, 'Preview');
+      expect(find.text('This file is empty.'), findsOne);
+      await turnTo(tester, landscape);
+      expect(find.text('This file is empty.'), findsOne);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a very long one shows only its sizes', (tester) async {
+      await openDocument(tester, now: 'word ' * 110000);
+      await tapText(tester, 'Preview');
+      expect(find.text('This document is too large to preview.'), findsOne);
+    });
+
+    testWidgets('fits a small phone', (tester) async {
+      await openFile(
+        tester,
+        'webhooks.md',
+        size: const Size(320, 568),
+        textScale: 2,
+      );
+      await tapText(tester, 'Preview');
+      await turnTo(tester, const Size(568, 320));
+      expect(find.byTooltip('Turn to portrait'), findsOne);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('a binary file shows how its size has changed', (tester) async {
+    await openFile(
+      tester,
+      'icons.woff2',
+      pullRequest: 'Rename every icon',
+      beforeOpening: (provider) => provider.nextFailure = GitFailure.offline,
+    );
+    expect(find.textContaining('Its size could not load'), findsOne);
+    await tapText(tester, 'Try again');
+    for (final text in ['48.2 KB', '51.4 KB', '+3.2 KB (+6.6%)']) {
+      expect(find.text(text), findsOne);
+    }
   });
 
   testWidgets('a diff can tell that a file is not text', (tester) async {

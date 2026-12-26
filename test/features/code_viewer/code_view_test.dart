@@ -2099,6 +2099,29 @@ void main() {
       expect((start.offset, end.offset), (8, 9));
     });
 
+    test('finds words of any length in a very long line', () {
+      // Longer than what is searched first, with an emoji at every border.
+      final words = [
+        for (var i = 0; i < 20000; i++)
+          i % 1000 == 500 ? 'x' * 3000 : ['name$i', '😀😀', '({['][i % 3],
+      ];
+      final selection = CodeSelectionController([
+        [CodeLine(words.join(' '))],
+      ]);
+      var at = 0;
+      for (final (index, word) in words.indexed) {
+        if (index % 97 == 0 || word.length == 3000) {
+          for (final offset in [at, at + word.length - 1]) {
+            final (start, end) = selection.wordAt(CodePosition(0, offset));
+            expect((start.offset, end.offset), (at, at + word.length));
+          }
+        }
+        at += word.length + 1;
+      }
+      final (start, end) = selection.wordAt(CodePosition(0, at - 1));
+      expect((start.offset, end.offset), (at - 1 - words.last.length, at - 1));
+    });
+
     test('maps tabs to columns and back', () {
       final line = CodeLine('\tab\tc');
       expect(line.display, '    ab  c');
@@ -2322,6 +2345,87 @@ void main() {
       // The whole comment below a line.
       await pumpSplit(tester, height: 90, focusesInset: true);
       expect(tester.getBottomLeft(find.byKey(wide)).dy, lessThanOrEqualTo(90));
+    });
+  });
+
+  group('wrapping one column', () {
+    Future<CodeViewState> openWrapped(
+      WidgetTester tester,
+      List<CodeLine> lines, {
+      bool wraps = true,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: Scaffold(
+            body: CodeView(lines: lines, wraps: wraps),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester.state(find.byType(CodeView));
+    }
+
+    testWidgets('only a part of a huge line is built and drawn', (
+      tester,
+    ) async {
+      // Every word tells where it is.
+      final text = [for (var i = 0; i < 40000; i++) 'word$i'].join(' ');
+      final view = await openWrapped(tester, [
+        CodeLine('first', number: 1),
+        CodeLine(text, number: 2),
+        CodeLine('last', number: 3),
+      ]);
+      Iterable<CodeRowPainter> painters() => tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((each) => each.painter)
+          .whereType<CodeRowPainter>();
+      expect(painters().length, lessThan(6));
+
+      await tester.drag(find.byType(CodeView), const Offset(0, -20000));
+      await tester.pumpAndSettle();
+      expect(painters().length, lessThan(6));
+      expect(painters().every((each) => each.piece.first > 0), isTrue);
+      final semantics = tester.ensureSemantics();
+      final spoken = tester.getSemantics(
+        find
+            .byWidgetPredicate(
+              (w) => w is CustomPaint && w.painter is CodeRowPainter,
+            )
+            .first,
+      );
+      expect(spoken.label, contains('word'));
+      expect(spoken.label.length * 10, lessThan(text.length));
+      semantics.dispose();
+
+      // A long press selects the word under the finger.
+      const place = Offset(300, 300);
+      await tester.longPressAt(place);
+      await tester.pumpAndSettle();
+      expect(view.selection.text, matches(r'^word\d+$'));
+      expect(view.positionAt(place).line, 1);
+      expect(view.caretAt(view.selection.start).dy, closeTo(place.dy, 24));
+    });
+
+    testWidgets('keeps the place in the file', (tester) async {
+      final lines = [
+        for (var i = 1; i <= 300; i++)
+          CodeLine(i.isEven ? 'long words ' * 40 : 'short', number: i),
+      ];
+      final view = await openWrapped(tester, lines, wraps: false);
+      await tester.drag(find.byType(CodeView), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      int top() => view.positionAt(const Offset(100, 5)).line;
+      final before = top();
+      expect(before, greaterThan(50));
+      // Even numbers are at odd places.
+      final long = before.isOdd ? before + 2 : before + 1;
+      final height = tester.getSize(paintedLine(long)).height;
+      await openWrapped(tester, lines);
+      expect(top(), closeTo(before, 1));
+      expect(tester.getSize(paintedLine(long)).height, greaterThan(height));
+      await openWrapped(tester, lines, wraps: false);
+      expect(top(), closeTo(before, 1));
     });
   });
 }

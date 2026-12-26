@@ -45,7 +45,9 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
   /// What the user is writing, if anything.
   CommentTarget? _target;
 
-  bool _showFull = false;
+  /// The full file or the preview, when the reader has chosen that instead of the
+  /// diff. A file that does not have it opens as a diff.
+  FileLayout? _insteadOfDiff;
 
   /// Side by side needs the width of a phone held sideways. There it is what
   /// the diff opens as, until the reader chooses the unified one.
@@ -94,8 +96,12 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
   );
 
   void _choose(FileLayout layout, {required bool isWide}) => setState(() {
-    _showFull = layout == FileLayout.full;
-    if (isWide && !_showFull) _unifiedWhenWide = layout == FileLayout.unified;
+    if (layout == FileLayout.full || layout == FileLayout.preview) {
+      _insteadOfDiff = layout;
+      return;
+    }
+    _insteadOfDiff = null;
+    if (isWide) _unifiedWhenWide = layout == FileLayout.unified;
   });
 
   @override
@@ -126,16 +132,18 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
 
     // A new or deleted file has nothing to compare, and a deleted file is
     // complete in its diff.
-    final hasText = file != null && !file.isBinary;
+    final hasText = file != null && !file.isBinary && !file.isPhoto;
     final layouts = [
       if (hasText) ...[
         if (isWide && file.hasBothVersions) FileLayout.sideBySide,
         FileLayout.unified,
         if (file.change != FileChange.deleted) FileLayout.full,
+        if (file.isSvg || file.isMarkdown) FileLayout.preview,
       ],
     ];
-    final layout = _showFull && layouts.contains(FileLayout.full)
-        ? FileLayout.full
+    final insteadOfDiff = _insteadOfDiff;
+    final layout = insteadOfDiff != null && layouts.contains(insteadOfDiff)
+        ? insteadOfDiff
         : layouts.contains(FileLayout.sideBySide) && !_unifiedWhenWide
         ? FileLayout.sideBySide
         : FileLayout.unified;
@@ -224,6 +232,9 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
     }
     final reviewedButton = _ReviewedButton(widget.id, file, isCompact: isWide);
     final isTight = MediaQuery.sizeOf(context).width < 760;
+    final isDiff =
+        layout == FileLayout.unified || layout == FileLayout.sideBySide;
+    final hasCode = layouts.isNotEmpty && layout != FileLayout.preview;
     final layoutTabs = layouts.length < 2
         ? null
         : ToolbarTabs(
@@ -232,7 +243,11 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
                 switch (layout) {
                   FileLayout.sideBySide => isTight ? 'Split' : 'Side by side',
                   FileLayout.unified => isWide ? 'Unified' : 'Diff',
-                  FileLayout.full => isWide && isTight ? 'Full' : 'Full file',
+                  FileLayout.full =>
+                    isTight && (isWide || layouts.length > 2)
+                        ? 'Full'
+                        : 'Full file',
+                  FileLayout.preview => file.isSvg ? 'Image' : 'Preview',
                 },
             ],
             selected: layouts.indexOf(layout),
@@ -244,13 +259,16 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
       title: file.name,
       subtitle: _Subtitle(file),
       controller: _controller,
+      canZoom: hasCode,
       actions: [
         // Only a diff with both versions leaves out unchanged lines.
-        if (layouts.isNotEmpty &&
-            layout != FileLayout.full &&
+        if (hasCode &&
+            isDiff &&
             file.hasBothVersions &&
             file.lines != (added: 0, removed: 0))
           const _AllLinesButton(),
+        // Side by side, lines always wrap.
+        if (hasCode && layout != FileLayout.sideBySide) const _WrapButton(),
         if (isWide) ...[
           ?layoutTabs,
           ..._fileButtons(files, index, _open, color: AppColors.onBar),
@@ -395,6 +413,22 @@ class _AllLinesButton extends ConsumerWidget {
       color: showsAll ? AppColors.beak : AppColors.onBar,
       onPressed: () =>
           ref.read(showsAllLinesProvider.notifier).choose(!showsAll),
+    );
+  }
+}
+
+/// Wraps long lines, or lets them scroll sideways, in every file.
+class _WrapButton extends ConsumerWidget {
+  const _WrapButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final wraps = ref.watch(wrapsLinesProvider);
+    return ToolbarButton(
+      icon: Icons.wrap_text,
+      tooltip: wraps ? 'Do not wrap long lines' : 'Wrap long lines',
+      color: wraps ? AppColors.beak : AppColors.onBar,
+      onPressed: () => ref.read(wrapsLinesProvider.notifier).choose(!wraps),
     );
   }
 }

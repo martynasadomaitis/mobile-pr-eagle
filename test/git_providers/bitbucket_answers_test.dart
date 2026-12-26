@@ -229,7 +229,7 @@ void main() {
         (409, GitFailure.conflict),
         (429, GitFailure.rateLimited),
         (500, GitFailure.refused),
-        (555, GitFailure.refused),
+        (555, GitFailure.tooLarge),
       ]) {
         final got = await failure(status, '<html>Not JSON</html>');
         expect(got.failure, expected, reason: '$status');
@@ -310,7 +310,7 @@ void main() {
 
     test('when the answer is too large', () async {
       site.instead = (_) => http.Response('x' * (21 * 1024 * 1024), 200);
-      expect(provider.builds(id), throwsGitFailure(GitFailure.refused));
+      expect(provider.builds(id), throwsGitFailure(GitFailure.tooLarge));
     });
   });
 

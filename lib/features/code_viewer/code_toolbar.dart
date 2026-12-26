@@ -10,6 +10,7 @@ class CodeToolbar extends StatelessWidget {
     required this.title,
     required this.controller,
     this.subtitle,
+    this.canZoom = true,
     this.actions = const [],
     this.lastAction,
     this.secondRow,
@@ -18,6 +19,9 @@ class CodeToolbar extends StatelessWidget {
   final String title;
   final Widget? subtitle;
   final CodeViewController controller;
+
+  /// Whether there is code to zoom.
+  final bool canZoom;
 
   /// Shown before the arrows.
   final List<Widget> actions;
@@ -39,7 +43,7 @@ class CodeToolbar extends StatelessWidget {
         // Comes and goes, so it must not move the other buttons.
         ListenableBuilder(
           listenable: controller,
-          builder: (context, _) => controller.zoom == 1
+          builder: (context, _) => controller.zoom == 1 || !canZoom
               ? const SizedBox.shrink()
               : ToolbarButton(
                   icon: Icons.youtube_searched_for,

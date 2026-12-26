@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../core/models.dart';
 
 enum PullRequestTab {
@@ -38,6 +40,17 @@ abstract interface class GitProvider {
 
   /// The whole file at this commit. Fails for a deleted file.
   Future<String> fileContent(Revision revision, ChangedFile file);
+
+  /// The whole file before or after the change, also when it is not text. Fails
+  /// for a version that does not exist.
+  Future<Uint8List> fileBytes(
+    Revision revision,
+    ChangedFile file,
+    FileSide side,
+  );
+
+  /// How many bytes [fileBytes] has, without loading them.
+  Future<int> fileSize(Revision revision, ChangedFile file, FileSide side);
 
   /// All comments with their replies, oldest first.
   Future<List<Comment>> comments(PullRequestId id);
@@ -105,6 +118,7 @@ enum GitFailure {
   notFound('This no longer exists, or you cannot see it.'),
   conflict('Someone else changed this. Load it again to see the changes.'),
   refused('The Git site did not allow this.'),
+  tooLarge('This is too large to show on a phone.'),
   rateLimited('Too many requests. Wait a few minutes and try again.');
 
   const GitFailure(this.message);

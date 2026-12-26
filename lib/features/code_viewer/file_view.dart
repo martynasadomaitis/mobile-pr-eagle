@@ -7,19 +7,24 @@ import '../../app/theme.dart';
 import '../../app/widgets/load_error.dart';
 import '../../core/diff.dart';
 import '../../core/models.dart';
-import '../../git_providers/git_provider.dart';
 import '../../git_providers/providers.dart';
 import '../comments/comment_thread_view.dart';
 import '../comments/comment_threads.dart';
 import '../comments/comments.dart';
 import 'code_view.dart';
 import 'file_page.dart';
+import 'file_versions.dart';
 import 'gap_row.dart';
+import 'image_comparison.dart';
+import 'markdown_comparison.dart';
+import 'size_comparison.dart';
 import 'thread_places.dart';
 import 'viewer_settings.dart';
 
 /// The ways to look at a changed file.
-enum FileLayout { unified, sideBySide, full }
+///
+/// A preview is what the file looks like to its readers: an image or a document.
+enum FileLayout { unified, sideBySide, full, preview }
 
 /// One changed file in one of the layouts. Loads what that layout needs.
 class FileView extends ConsumerStatefulWidget {
@@ -51,18 +56,18 @@ class FileView extends ConsumerStatefulWidget {
   /// Files with more would be slow, and nobody reviews them on a phone.
   static const mostChangedLines = 20000;
   static const mostCharacters = 3000000;
-  static const longestLine = 20000;
 
-  /// Wrapping longer lines over the width of half a screen is slow, and nobody
-  /// can compare them.
-  static const longestLineBesideAnother = 5000;
+  /// Only the part of a wrapped line that is on screen has to be drawn. A line
+  /// that scrolls sideways is always drawn as a whole.
+  static const longestLine = 20000;
+  static const longestWrappedLine = 1000000;
 
   @override
   ConsumerState<FileView> createState() => _FileViewState();
 }
 
-const _binary = 'This is not a text file.';
 const _tooLarge = 'Too large to show.';
+const _tooLong = 'Some lines are too long to show without wrapping them.';
 
 class _FileViewState extends ConsumerState<FileView> {
   /// The unchanged lines that the reader has opened, by [Gap.index]. They
@@ -89,16 +94,33 @@ class _FileViewState extends ConsumerState<FileView> {
   ChangedFile get _file => widget.version.file;
   bool get _isDeleted => _file.change == FileChange.deleted;
 
+  bool get _isSideBySide => widget.layout == FileLayout.sideBySide;
+  bool get _isPreview => widget.layout == FileLayout.preview;
+
   @override
   Widget build(BuildContext context) {
+    if (_file.isPhoto ||
+        _file.isSvg && _file.isBinary ||
+        _isPreview && _file.isSvg) {
+      return _belowBars(ImageComparison(widget.version));
+    }
+    if (_isPreview) {
+      return MarkdownComparison(
+        widget.version,
+        controller: widget.controller,
+        topInset: widget.topInset,
+        bottomInset: widget.bottomInset,
+      );
+    }
+    final sizes = _belowBars(SizeComparison(widget.version));
+    if (_file.isBinary) return sizes;
     final changed = _file.lines.added + _file.lines.removed;
-    if (_file.isBinary) return const _Message(_binary);
     if (changed > FileView.mostChangedLines) {
       return _Message('Too large to show: $changed changed lines.');
     }
     final loadedDiff = ref.watch(fileDiffProvider(widget.version));
     if (loadedDiff.hasFailed) return _error(loadedDiff.error!);
-    if (loadedDiff.value?.isBinary ?? false) return const _Message(_binary);
+    if (loadedDiff.value?.isBinary ?? false) return sizes;
     // A deleted file is complete in its diff.
     final loadedContent = _isDeleted
         ? null
@@ -109,9 +131,11 @@ class _FileViewState extends ConsumerState<FileView> {
       _shown = const {};
     }
     final allContent = loadedContent?.value;
-    final content = allContent == null || _isTooLarge(allContent)
+    final wraps = _isSideBySide || ref.watch(wrapsLinesProvider);
+    final problem = allContent == null
         ? null
-        : allContent;
+        : _problemWith(allContent, wraps: wraps);
+    final content = problem == null ? allContent : null;
     final isFull = widget.layout == FileLayout.full;
     if (isFull && (loadedContent?.hasFailed ?? false)) {
       return _error(loadedContent!.error!);
@@ -147,18 +171,21 @@ class _FileViewState extends ConsumerState<FileView> {
     final changedLines = diff.blocks
         .expand((block) => block.lines)
         .map((line) => line.text);
-    if (isFull ? content == null : _isTooLarge(changedLines)) {
-      return const _Message(_tooLarge);
-    }
-    const longest = FileView.longestLineBesideAnother;
-    if (widget.layout == FileLayout.sideBySide &&
-        changedLines
-            .followedBy(content ?? const [])
-            .any((line) => line.length > longest)) {
-      return const _Message('Some lines are too long to show side by side.');
-    }
     // Git does not say so when only the name of such a file has changed.
-    if (isFull && _isBinary(content!)) return const _Message(_binary);
+    if (isFull && _isBinary(allContent!)) return sizes;
+    if (isFull ? problem : _problemWith(changedLines, wraps: wraps)
+        case final problem?) {
+      return _Message(
+        problem,
+        action: problem == _tooLong
+            ? FilledButton(
+                onPressed: () =>
+                    ref.read(wrapsLinesProvider.notifier).choose(true),
+                child: const Text('Wrap lines'),
+              )
+            : null,
+      );
+    }
     if (isFull && content!.isEmpty) {
       return const _Message('This file is empty.');
     }
@@ -184,7 +211,7 @@ class _FileViewState extends ConsumerState<FileView> {
           shown: _shown,
           showsAll: showsAll,
         ),
-        FileLayout.full => fullPage(diff, content!, tokens: tokens),
+        _ => fullPage(diff, content!, tokens: tokens),
       };
       _rows = LineRows(_page!, diff);
     }
@@ -204,6 +231,7 @@ class _FileViewState extends ConsumerState<FileView> {
       topInset: widget.topInset,
       bottomInset: widget.bottomInset,
       tintChanges: !isFull,
+      wraps: wraps,
       split: ref.watch(splitProvider),
       onSplit: ref.read(splitProvider.notifier).choose,
       insets: _insets(page, placed),
@@ -328,17 +356,25 @@ class _FileViewState extends ConsumerState<FileView> {
   static bool _isBinary(List<String> lines) =>
       lines.take(100).any((line) => line.contains('\u0000'));
 
-  static bool _isTooLarge(Iterable<String> lines) {
-    var characters = 0;
+  /// Why these lines cannot show, or null when they can.
+  static String? _problemWith(Iterable<String> lines, {required bool wraps}) {
+    var characters = 0, longest = 0;
     for (final line in lines) {
       characters += line.length;
-      if (line.length > FileView.longestLine ||
-          characters > FileView.mostCharacters) {
-        return true;
-      }
+      if (line.length > longest) longest = line.length;
     }
-    return false;
+    if (characters > FileView.mostCharacters ||
+        longest > FileView.longestWrappedLine) {
+      return _tooLarge;
+    }
+    return longest > FileView.longestLine && !wraps ? _tooLong : null;
   }
+
+  /// Leaves the room that the bars need. They never hide where nothing scrolls.
+  Widget _belowBars(Widget child) => Padding(
+    padding: EdgeInsets.only(top: widget.topInset, bottom: widget.bottomInset),
+    child: child,
+  );
 
   void _show(Gap gap, Shown shown) {
     setState(() => _shown = {..._shown, gap.index: shown});
@@ -355,22 +391,21 @@ class _FileViewState extends ConsumerState<FileView> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
     try {
-      final lines = await (loaded.hasFailed && !_isConflict(loaded.error)
+      final lines = await (loaded.hasFailed && !isOutdated(loaded.error)
           ? ref.refresh(content.future)
           : ref.read(content.future));
-      if (mounted && _isTooLarge(lines)) tell(_tooLarge);
+      if (!mounted) return;
+      final wraps = _isSideBySide || ref.read(wrapsLinesProvider);
+      if (_problemWith(lines, wraps: wraps) case final problem?) tell(problem);
     } on Object catch (error) {
       if (!mounted || version != widget.version) return;
-      if (!_isConflict(error)) return tell(errorMessage(error));
+      if (!isOutdated(error)) return tell(errorMessage(error));
       // Another tap may have started this already.
       if (!ref.read(content).hasFailed) return;
       tell('The pull request has changed, so it is loading again.');
       _loadAgain();
     }
   }
-
-  static bool _isConflict(Object? error) =>
-      error is GitException && error.failure == GitFailure.conflict;
 
   Widget _error(Object error) => LoadError(error: error, onRetry: _loadAgain);
 
@@ -381,7 +416,7 @@ class _FileViewState extends ConsumerState<FileView> {
     final diff = fileDiffProvider(version);
     if (_isDeleted) return ref.invalidate(diff);
     final content = fileContentProvider(version);
-    if (_isConflict(ref.read(content).error)) {
+    if (isOutdated(ref.read(content).error)) {
       ref
         ..invalidate(pullRequestProvider(version.revision.id))
         ..invalidate(changedFilesProvider(version.revision.id))
@@ -418,18 +453,28 @@ class _CommentsFailed extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  const _Message(this.text);
+  const _Message(this.text, {this.action});
 
   final String text;
+
+  /// What to do about it, if anything.
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 88),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 16, color: context.colors.mutedInk),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 16,
+        children: [
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, color: context.colors.mutedInk),
+          ),
+          ?action,
+        ],
       ),
     ),
   );
