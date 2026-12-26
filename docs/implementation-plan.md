@@ -4,7 +4,7 @@ PR Eagle is a Flutter app for reviewing pull requests on a phone. Bitbucket Clou
 
 Design: [PR Eagle mobile app draft](https://claude.ai/artifact/6oKunsyps1JjuFLjKzrzka)
 
-Status: steps 1, 3, 4, 5 and 6 are built. In step 2, a prototype of the code viewer was tried on a real phone. The measured speed there is still open. The Bitbucket client reads public repositories correctly; a check with a token and a test repository, which also covers writing, is still open.
+Status: steps 1 and 3 to 7 are built. The release key has to be made by the owner, as [the release guide](release.md) says. In step 2, a prototype of the code viewer was tried on a real phone. The measured speed there is still open. The Bitbucket client reads public repositories correctly; a check with a token and a test repository, which also covers writing, is still open.
 
 ## Decisions
 
@@ -53,7 +53,9 @@ lib/
 - Screens depend only on the `GitProvider` interface, never on Bitbucket types. Adding another provider later means adding a folder under `git_providers/`.
 - `GitProvider` covers pull requests, changed files, diffs, file content, comments and review actions. Signing in and choosing repositories belong to Bitbucket and are in `git_providers/session.dart`.
 - Failed requests are not repeated automatically, because that would hide errors and use up the request limit. The user decides when to try again.
-- Each provider turns its own errors into a shared set: signed out, no permission, not found, conflict, rate limited, offline, and refused, which has the site's own reason.
+- Each provider turns its own errors into a shared set: signed out, no permission, not found, conflict, rate limited, offline, and refused, which has the site's own reason. A screen that cannot load says why, with "Try again". What was loaded before stays on screen when loading it again fails.
+- Nothing is stored for use without a connection, except settings, the account and reviewed marks.
+- Accessibility: a test goes through the screens and checks that every button has a name and is at least 28 px high and wide. That is less than the 48 that Android recommends, because dense screens were requested. Screens also fit text at twice the size.
 
 | Need | Choice |
 |---|---|

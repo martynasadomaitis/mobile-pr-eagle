@@ -47,6 +47,18 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          const Divider(height: 1),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Open-source licenses',
+              style: TextStyle(fontSize: 15),
+            ),
+            trailing: Icon(Icons.chevron_right, color: context.colors.mutedInk),
+            onTap: () =>
+                showLicensePage(context: context, applicationName: 'PR Eagle'),
+          ),
         ],
       ),
     ),

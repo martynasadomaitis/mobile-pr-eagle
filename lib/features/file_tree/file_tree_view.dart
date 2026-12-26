@@ -17,6 +17,7 @@ import '../comments/comment_threads.dart';
 import '../comments/comments.dart';
 import '../reviewed_files/reviewed_files.dart';
 import '../reviewed_files/toggle_reviewed.dart';
+import '../review_actions/review_actions.dart';
 import 'file_tree.dart';
 
 /// The changed files of a pull request, with search and reviewed checkboxes.
@@ -121,12 +122,17 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
           rows.map(keyOf),
           RefreshIndicator(
             edgeOffset: topInset,
-            onRefresh: () => refreshOrTell(context, () {
+            onRefresh: () => refreshOrTell(context, () async {
               if (loadedMarks.hasFailed) ref.invalidate(marks);
               ref
                 ..invalidate(commentsProvider(widget.id))
                 ..invalidate(pullRequestProvider(widget.id));
-              return ref.read(provider.future);
+              final actions = ref.read(
+                reviewActionsProvider(widget.id).notifier,
+              );
+              await ref.read(provider.future);
+              actions.seeLatest();
+              return null;
             }),
             child: ListView.builder(
               controller: _scroll,

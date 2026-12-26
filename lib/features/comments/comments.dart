@@ -41,8 +41,12 @@ final pendingCommentsProvider =
 
 enum PendingKind { add, edit, delete }
 
+/// The texts that were sent for a new comment before, and the ids of all
+/// comments from before the first time. These are null if they had not loaded.
+typedef Tries = ({Set<String> texts, Set<String>? older});
+
 class PendingComment {
-  const PendingComment(this.kind, this.comment, {this.error});
+  const PendingComment(this.kind, this.comment, {this.error, this.tries});
 
   final PendingKind kind;
 
@@ -51,6 +55,10 @@ class PendingComment {
 
   /// Why it could not be sent, or null while it is on its way.
   final Object? error;
+
+  /// Set for a new comment that was sent before. It can be there although only
+  /// its answer got lost.
+  final Tries? tries;
 }
 
 /// Keyed by the id of the comment. A new one has a temporary id.
@@ -59,6 +67,12 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
 
   final PullRequestId id;
   int _lastNew = 0;
+
+  /// The ids of the new comments that were sent.
+  final _sent = <String>{};
+
+  /// What new comments that are on their way have to be changed to after that.
+  final _changes = <String, String>{};
 
   @override
   Map<String, PendingComment> build() {
@@ -82,14 +96,19 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
   );
 
   /// Changes a comment, or one that could not be sent before.
-  void edit(Comment comment, String text) => unawaited(
-    _send(
-      state[comment.id]?.kind == PendingKind.add
-          ? PendingKind.add
-          : PendingKind.edit,
-      comment.copyWith(text: text),
-    ),
-  );
+  void edit(Comment comment, String text) {
+    final changed = comment.copyWith(text: text);
+    final pending = state[comment.id];
+    if (pending?.kind != PendingKind.add) {
+      return unawaited(_send(PendingKind.edit, changed));
+    }
+    if (pending!.error != null) {
+      return unawaited(_send(PendingKind.add, changed));
+    }
+    // Sending it again now would post it twice.
+    _changes[comment.id] = text;
+    _put(PendingComment(PendingKind.add, changed, tries: pending.tries));
+  }
 
   void retry(String commentId) {
     // A second tap can come while it is on its way, or after that.
@@ -127,37 +146,95 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
   }
 
   Future<void> _send(PendingKind kind, Comment comment) async {
-    _put(PendingComment(kind, comment));
+    final tries = state[comment.id]?.tries;
+    _put(PendingComment(kind, comment, tries: tries));
     final provider = ref.read(gitProviderProvider);
     final user = ref.read(userIdProvider);
     final isNew = kind == PendingKind.add;
+    final older = tries == null ? _loadedIds() : tries.older;
     final pullRequest = pullRequestProvider(id);
+    // The one that the user sees.
+    final commit = ref.read(pullRequest.exists)
+        ? ref.read(pullRequest).value?.commit
+        : null;
     final Comment sent;
     try {
-      sent = isNew
+      final there = !isNew
+          ? comment
+          : tries == null
+          ? null
+          : _findSent(comment, tries, await provider.comments(id));
+      sent = there == null
           ? await provider.addComment(
               id,
               comment.text,
               place: comment.replyTo == null ? comment.place : null,
-              // The one that the user sees.
-              commit: ref.read(pullRequest.exists)
-                  ? ref.read(pullRequest).value?.commit
-                  : null,
+              commit: commit,
               replyTo: comment.replyTo,
             )
-          : await provider.editComment(id, comment.id, comment.text);
+          : isNew && there.text.trim() == comment.text.trim()
+          ? there
+          : await provider.editComment(id, there.id, comment.text);
     } on Object catch (error) {
+      final change = _changes.remove(comment.id);
       // The next user must not find it.
       if (ref.read(userIdProvider) != user) return;
       if (error == newCommits) ref.invalidate(pullRequest);
-      return _put(PendingComment(kind, comment, error: error));
+      return _put(
+        PendingComment(
+          kind,
+          change == null ? comment : comment.copyWith(text: change),
+          error: error,
+          tries: isNew
+              ? (texts: {...?tries?.texts, comment.text.trim()}, older: older)
+              : null,
+        ),
+      );
     }
+    if (isNew) _sent.add(sent.id);
     _finish(
       comment.id,
       (comments) => isNew
-          ? [...comments, sent]
+          ? [
+              for (final each in comments)
+                if (each.id != sent.id) each,
+              sent,
+            ]
           : [for (final each in comments) each.id == sent.id ? sent : each],
     );
+    if (_changes.remove(comment.id) case final change?
+        when change.trim() != sent.text.trim()) {
+      edit(sent, change);
+    }
+  }
+
+  /// The ids of all comments that have loaded, or null.
+  Set<String>? _loadedIds() {
+    final comments = commentsProvider(id);
+    final loaded = ref.read(comments.exists) ? ref.read(comments).value : null;
+    return loaded?.map((each) => each.id).toSet();
+  }
+
+  /// The new [comment] if it is among [comments] after all.
+  Comment? _findSent(Comment comment, Tries tries, List<Comment> comments) {
+    final (:texts, :older) = tries;
+    // The user can have written the same before. The clocks can differ a bit.
+    final since = comment.createdOn.subtract(const Duration(minutes: 5));
+    return comments
+        .where(
+          (each) =>
+              each.author.isMe &&
+              !each.isDeleted &&
+              !_sent.contains(each.id) &&
+              (older == null
+                  ? each.createdOn.isAfter(since)
+                  : !older.contains(each.id)) &&
+              each.replyTo == comment.replyTo &&
+              // New commits can have moved its lines.
+              each.place?.path == comment.place?.path &&
+              texts.contains(each.text.trim()),
+        )
+        .firstOrNull;
   }
 
   void _put(PendingComment pending) =>

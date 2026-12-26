@@ -10,12 +10,12 @@ class Eagle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: const _EaglePainter());
+      CustomPaint(size: Size.square(size), painter: const EaglePainter());
 }
 
 /// Drawn on a 24 by 24 grid.
-class _EaglePainter extends CustomPainter {
-  const _EaglePainter();
+class EaglePainter extends CustomPainter {
+  const EaglePainter();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -49,5 +49,5 @@ class _EaglePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_EaglePainter oldDelegate) => false;
+  bool shouldRepaint(EaglePainter oldDelegate) => false;
 }

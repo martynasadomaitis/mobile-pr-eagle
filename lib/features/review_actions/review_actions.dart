@@ -39,11 +39,22 @@ class DeclineReason {
   String? _posted;
 }
 
+const _newCommits = GitException(
+  GitFailure.conflict,
+  'There are new commits. Look at the changes, and then try again.',
+);
+
 /// Every action throws when it fails. Nothing is tried again by itself.
 class ReviewActions extends Notifier<bool?> {
   ReviewActions(this.id);
 
   final PullRequestId id;
+
+  /// The commit that the user has seen, and the newer one that they were told
+  /// about. The app also loads the pull request again by itself, and what comes
+  /// with that does not count as seen.
+  String? _seen;
+  String? _told;
 
   /// Completes without an error when the approval was sent, or failed.
   Future<void>? _sendingApproval;
@@ -52,7 +63,9 @@ class ReviewActions extends Notifier<bool?> {
 
   @override
   bool? build() {
+    _seen = _shownCommit;
     ref.listen(pullRequestProvider(id), (_, loaded) {
+      _seen ??= loaded.value?.commit;
       if (loaded is AsyncData &&
           !loaded.isLoading &&
           _sendingApproval == null) {
@@ -62,6 +75,11 @@ class ReviewActions extends Notifier<bool?> {
     return null;
   }
 
+  /// The user has asked for the latest version, and it has loaded.
+  void seeLatest() => _seen = _shownCommit;
+
+  String? get _shownCommit => ref.read(pullRequestProvider(id)).value?.commit;
+
   Future<void> setApproved(bool isApproved) async {
     if (_sendingApproval != null) return;
     final done = Completer<void>();
@@ -69,8 +87,10 @@ class ReviewActions extends Notifier<bool?> {
     // Goes on when the screen is closed.
     final link = ref.keepAlive();
     final before = state;
+    final shown = _shownCommit;
     state = isApproved;
     try {
+      if (isApproved) await _expectNothingNew(shown);
       await _provider.setApproved(id, isApproved: isApproved);
     } on Object {
       if ((await _load())?.isApprovedByMe != isApproved) {
@@ -101,12 +121,25 @@ class ReviewActions extends Notifier<bool?> {
     await _provider.decline(id);
   });
 
-  Future<MergeResult> merge(MergeChoices choices) async =>
-      await _endWith(
-        PullRequestState.merged,
-        () => _provider.merge(id, choices),
-      ) ??
-      MergeResult.merged;
+  Future<MergeResult> merge(MergeChoices choices) async {
+    final shown = _shownCommit;
+    final result = await _endWith(PullRequestState.merged, () async {
+      await _expectNothingNew(shown);
+      return await _provider.merge(id, choices);
+    });
+    return result ?? MergeResult.merged;
+  }
+
+  /// Throws when the author has pushed commits that the user does not know
+  /// about. The Git site would approve or merge those too. Once told, the user
+  /// can go on when they are [shown].
+  Future<void> _expectNothingNew(String? shown) async {
+    final latest = (await _provider.pullRequest(id)).commit;
+    if (latest == _told && latest == shown) _seen = latest;
+    if (latest == _seen) return;
+    _told = latest;
+    throw _newCommits;
+  }
 
   /// Gives null when the answer got lost, but the pull request is in [state].
   Future<T?> _endWith<T>(

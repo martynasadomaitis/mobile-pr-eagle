@@ -14,6 +14,10 @@ flutter pub get
 flutter run
 ```
 
+## Release it
+
+See [the release guide](docs/release.md).
+
 ## Check it
 
 ```

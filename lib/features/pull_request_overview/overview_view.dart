@@ -10,6 +10,7 @@ import '../../core/age.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
 import '../comments/comments.dart';
+import '../review_actions/review_actions.dart';
 import 'pull_request_title.dart';
 
 /// Title, description, reviewers, builds and conflicts.
@@ -27,12 +28,17 @@ class OverviewView extends ConsumerWidget {
     final description = pullRequest.description.trim();
     return RefreshIndicator(
       edgeOffset: topInset,
-      onRefresh: () => refreshOrTell(context, () {
+      onRefresh: () => refreshOrTell(context, () async {
         // Also loads the files, builds and conflicts again.
         ref
           ..invalidate(commentsProvider(pullRequest.id))
           ..invalidate(provider);
-        return ref.read(changedFilesProvider(pullRequest.id).future);
+        final actions = ref.read(
+          reviewActionsProvider(pullRequest.id).notifier,
+        );
+        await ref.read(changedFilesProvider(pullRequest.id).future);
+        actions.seeLatest();
+        return null;
       }),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),

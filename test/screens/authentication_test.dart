@@ -128,6 +128,47 @@ void main() {
   });
 
   for (final sameUser in [true, false]) {
+    testWidgets('an unsaved title is ${sameUser ? 'kept' : 'gone'} for '
+        '${sameUser ? 'the same' : 'another'} user', (tester) async {
+      final site = FakeBitbucket();
+      await openBitbucket(tester, site, stored: account);
+      Future<void> openEditor() async {
+        await tapText(tester, 'Retry failed webhooks');
+        await tester.tap(find.byTooltip('Edit title and description'));
+        await tester.pumpAndSettle();
+      }
+
+      await openEditor();
+      await tester.enterText(find.byType(TextField).first, 'A better title');
+      await tester.pump();
+      site.instead = (_) => http.Response('', 401);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInScreen), findsOneWidget);
+
+      site.instead = (request) => sameUser || request.url.path != '/2.0/user'
+          ? null
+          : http.Response('{"uuid": "{b}", "display_name": "B"}', 200);
+      await signIn(tester);
+      if (!sameUser) {
+        await tapText(tester, 'billing-api');
+        await tapText(tester, 'Follow 1');
+        await tapText(tester, 'All open');
+      }
+      await openEditor();
+      expect(
+        find.text('A better title'),
+        sameUser ? findsOneWidget : findsNothing,
+      );
+      if (!sameUser) return;
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('A better title'), findsOneWidget);
+      expect(site.requests, contains(startsWith('PUT ')));
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('unsent texts are ${sameUser ? 'kept' : 'gone'} for '
         '${sameUser ? 'the same' : 'another'} user', (tester) async {
       final site = FakeBitbucket();

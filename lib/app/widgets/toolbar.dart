@@ -71,11 +71,14 @@ class Toolbar extends StatelessWidget {
     ),
   );
 
-  Widget _title(double size) => Text(
-    title,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: _titleStyle.copyWith(fontSize: size),
+  Widget _title(double size) => Semantics(
+    header: true,
+    child: Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _titleStyle.copyWith(fontSize: size),
+    ),
   );
 
   static const _titleStyle = TextStyle(
@@ -290,7 +293,8 @@ class BarScroll {
   }
 }
 
-/// A bar over the content that slides away over an edge, to leave more room.
+/// A bar over the content that slides away over an edge, to leave more room. It
+/// stays for a screen reader, whose user could not find it otherwise.
 class SlidingBar extends StatelessWidget {
   const SlidingBar({
     super.key,
@@ -313,7 +317,8 @@ class SlidingBar extends StatelessWidget {
     listenable: changes,
     child: child,
     builder: (context, child) {
-      final isVisible = this.isVisible();
+      final isVisible =
+          this.isVisible() || MediaQuery.accessibleNavigationOf(context);
       return ExcludeSemantics(
         excluding: !isVisible,
         child: IgnorePointer(

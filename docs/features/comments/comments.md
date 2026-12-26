@@ -22,8 +22,9 @@ Built. Sending comments to Bitbucket is not yet checked with a real token.
 
 - Tapping a line number comments on that line. "Comment" in the text selection menu covers all selected lines. When these are from the old and the new file, the last one decides which.
 - The text field is above the keyboard. The code scrolls so that the marked lines, or the comment being answered or changed, stay in sight. Comments that arrive later than the code do not move it. On a phone held sideways, the toolbar makes room.
-- A new or changed comment shows at once. If sending fails, it stays with the reason and Try again, Edit and Discard. It also stays after leaving the pull request. When only the answer got lost, Try again can post it twice.
-- Deleting hides the comment and shows Undo for 5 seconds. The request is sent when that message goes away, or when the user leaves the app. A deleted comment with replies stays as "This comment was deleted."
+- A new or changed comment shows at once. If sending fails, it stays with the reason and Try again, Edit and Discard. It also stays after leaving the pull request.
+- When a new comment could not be sent, it can be there anyway because only the answer got lost. Try again therefore first loads the comments and looks for it: written by the user, in the same file or thread, with a text that was tried, and not there before the first try. If it is found, it is not posted again, only changed if the text is different now. Only when the comments had not loaded before the first try does the app go by their time.
+- Deleting hides the comment and shows Undo for 5 seconds, or 20 with a screen reader. The request is sent when that message goes away, or when the user leaves the app. A deleted comment with replies stays as "This comment was deleted."
 - While a comment is being changed, its other buttons are hidden. If it is deleted elsewhere, the text field closes unless the text was already changed.
 - Before a comment on a line is sent, the app checks that there are no newer commits, because it could end up at other code. If there are, it loads them and asks to look again before trying once more.
 - Unsent text and comments that failed are kept while the app runs. Cancel discards the text.

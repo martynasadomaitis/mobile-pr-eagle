@@ -338,7 +338,10 @@ Future<void> _deleteWithUndo(
   final message = messenger.showSnackBar(
     SnackBar(
       content: const Text('Comment deleted.'),
-      duration: const Duration(seconds: 5),
+      // Someone with a screen reader needs time to get there.
+      duration: Duration(
+        seconds: MediaQuery.accessibleNavigationOf(context) ? 20 : 5,
+      ),
       persist: false,
       action: SnackBarAction(
         label: 'Undo',

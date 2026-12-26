@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/widgets/change_counts.dart';
 import 'package:pr_eagle/core/models.dart';
+import 'package:pr_eagle/features/comments/comments.dart';
 import 'package:pr_eagle/features/code_viewer/code_view.dart';
 import 'package:pr_eagle/features/code_viewer/file_viewer_screen.dart';
 import 'package:pr_eagle/features/edit_pull_request/edit_screen.dart';
@@ -91,9 +93,21 @@ class _Provider extends DemoGitProvider {
   /// Only loading fails while set.
   bool failsDetails = false;
 
+  /// How many times loading fails from now on.
+  int failsNextDetails = 0;
+
+  /// What the author has pushed since.
+  String? pushed;
+
   @override
-  Future<PullRequest> pullRequest(PullRequestId id) =>
-      failsDetails ? Future.error(_offline) : super.pullRequest(id);
+  Future<PullRequest> pullRequest(PullRequestId id) async {
+    if (failsDetails || failsNextDetails > 0) {
+      failsNextDetails--;
+      throw _offline;
+    }
+    final pullRequest = await super.pullRequest(id);
+    return pushed == null ? pullRequest : pullRequest.copyWith(commit: pushed);
+  }
 
   bool failsFiles = false;
 
@@ -251,6 +265,124 @@ void main() {
       await tapText(tester, 'Discard');
       expect(find.text('Never mind'), findsNothing);
       expect(find.text('Comments 6'), findsOne);
+    });
+
+    testWidgets('one whose answer got lost is not posted twice', (
+      tester,
+    ) async {
+      await open(tester, tab: 'Comments 5');
+      provider.losesAnswers = true;
+      await write(tester, 'Only once');
+      await tapTip(tester, 'Send');
+      expect(find.text(GitFailure.offline.message), findsOne);
+      provider.losesAnswers = false;
+      await tapText(tester, 'Try again');
+      expect(provider.sent, ['add Only once']);
+      expect(find.text(GitFailure.offline.message), findsNothing);
+      expect(find.text('Only once'), findsOne);
+      expect(find.text('Comments 6'), findsOne);
+      expect(await provider.comments(_id), hasLength(6));
+    });
+
+    testWidgets('one that is there already can still be changed', (
+      tester,
+    ) async {
+      await open(tester, tab: 'Comments 5');
+      provider.losesAnswers = true;
+      await write(tester, 'First');
+      await tapTip(tester, 'Send');
+      Future<void> change(String text) async {
+        await tester.tap(find.widgetWithText(TextButton, 'Edit'));
+        await tester.pumpAndSettle();
+        await write(tester, text);
+        await tapTip(tester, 'Save');
+      }
+
+      await change('Second');
+      await change('Third');
+      provider.losesAnswers = false;
+      await tapText(tester, 'Try again');
+      expect(provider.sent, ['add First', 'edit Second', 'edit Third']);
+      final all = await provider.comments(_id);
+      expect(all, hasLength(6));
+      expect(all.last.text, 'Third');
+      expect(find.text('Third'), findsOne);
+      expect(find.text('Comments 6'), findsOne);
+    });
+
+    testWidgets('one just sent with the same text stays as it is', (
+      tester,
+    ) async {
+      await open(tester, tab: 'Comments 5');
+      await write(tester, 'Done');
+      await tapTip(tester, 'Send');
+      provider.sendFailure = _offline;
+      await write(tester, 'Done');
+      await tapTip(tester, 'Send');
+      provider.sendFailure = null;
+      await tester.tap(find.widgetWithText(TextButton, 'Edit'));
+      await tester.pumpAndSettle();
+      await write(tester, 'Done, and renamed');
+      await tapTip(tester, 'Save');
+      expect(provider.sent, ['add Done', 'add Done', 'add Done, and renamed']);
+      final all = await provider.comments(_id);
+      expect(
+        [for (final each in all.skip(5)) each.text],
+        ['Done', 'Done, and renamed'],
+      );
+    });
+
+    testWidgets('one that is on its way is changed after that', (tester) async {
+      await open(tester, tab: 'Comments 5');
+      final pending = ProviderScope.containerOf(
+        tester.element(find.byType(PullRequestScreen)),
+      ).read(pendingCommentsProvider(_id).notifier);
+      Comment waiting() => pending.state.values.single.comment;
+
+      provider.gate = Completer();
+      pending.add('One');
+      await tester.pumpAndSettle();
+      pending.edit(waiting(), 'Two');
+      await tester.pumpAndSettle();
+      expect(find.text('Two'), findsOne);
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(provider.sent, ['add One', 'edit Two']);
+      expect(find.text('Two'), findsOne);
+      expect(find.text('Comments 6'), findsOne);
+
+      // Also when it fails.
+      provider
+        ..gate = Completer()
+        ..sendFailure = _offline;
+      pending.add('Three');
+      await tester.pumpAndSettle();
+      pending.edit(waiting(), 'Four');
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(waiting().text, 'Four');
+      provider.sendFailure = null;
+      await tapText(tester, 'Try again');
+      expect(provider.sent.skip(2), ['add Three', 'add Four']);
+      expect(await provider.comments(_id), hasLength(7));
+    });
+
+    testWidgets('an older one with the same text does not count', (
+      tester,
+    ) async {
+      await open(tester, tab: 'Comments 5');
+      final old = (await provider.comments(
+        _id,
+      )).lastWhere((each) => each.author.isMe && each.replyTo == null);
+      provider.sendFailure = _offline;
+      await tester.tap(find.text('Reply').last);
+      await tester.pumpAndSettle();
+      await write(tester, old.text);
+      await tapTip(tester, 'Send');
+      provider.sendFailure = null;
+      await tapText(tester, 'Try again');
+      expect(provider.sent, hasLength(2));
+      expect(await provider.comments(_id), hasLength(6));
     });
 
     testWidgets('can be answered and changed', (tester) async {
@@ -967,14 +1099,73 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      provider.failsDetails = true;
+      // It is sent, but the pull request cannot load again after that.
+      provider.gate = Completer();
       await approve(tester);
+      provider.failsDetails = true;
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
       provider.sendFailure = _offline;
       await tester.tap(find.widgetWithText(TextButton, 'Approved'));
       await tester.pumpAndSettle();
       expect(find.textContaining('is still approved'), findsOne);
       expect(find.widgetWithText(TextButton, 'Approved'), findsOne);
       await waitForMessage(tester);
+    });
+
+    testWidgets('new commits have to be seen first', (tester) async {
+      await open(tester);
+      provider.pushed = 'pushed';
+      await approve(tester);
+      expect(find.textContaining('There are new commits.'), findsOne);
+      expect(find.text('Approve'), findsOne);
+      expect(provider.sent, isEmpty);
+      await waitForMessage(tester);
+      // They have loaded meanwhile.
+      await approve(tester);
+      expect(provider.sent, ['approve true']);
+      // Taking it back is always right.
+      provider.pushed = 'pushed again';
+      await tester.tap(find.widgetWithText(TextButton, 'Approved'));
+      await tester.pumpAndSettle();
+      expect(provider.sent.last, 'approve false');
+      // The app has loaded them, but nobody told the user.
+      await approve(tester);
+      expect(find.textContaining('There are new commits.'), findsOne);
+      expect(provider.sent.last, 'approve false');
+      await waitForMessage(tester);
+    });
+
+    testWidgets('new commits are told also after a check that failed', (
+      tester,
+    ) async {
+      await open(tester);
+      provider
+        ..pushed = 'pushed'
+        ..failsNextDetails = 2;
+      await approve(tester);
+      expect(find.textContaining('No connection.'), findsOne);
+      await waitForMessage(tester);
+      await approve(tester);
+      expect(find.textContaining('There are new commits.'), findsOne);
+      expect(provider.sent, isEmpty);
+      await waitForMessage(tester);
+    });
+
+    testWidgets('new commits count as seen after refreshing', (tester) async {
+      await open(tester);
+      provider.pushed = 'pushed';
+      await pullDown(tester, find.byType(ListView).first);
+      await approve(tester);
+      expect(provider.sent, ['approve true']);
+      await tester.tap(find.widgetWithText(TextButton, 'Approved'));
+      await tester.pumpAndSettle();
+      provider.pushed = 'pushed again';
+      await tapText(tester, 'Files 7');
+      await pullDown(tester, find.byType(ListView).last);
+      await tapText(tester, 'Overview');
+      await approve(tester);
+      expect(provider.sent.last, 'approve true');
     });
 
     testWidgets('a failure shows on any screen', (tester) async {
@@ -1211,6 +1402,25 @@ void main() {
       expect(find.byType(MergeScreen), findsOne);
     });
 
+    testWidgets('new commits have to be seen first', (tester) async {
+      await open(tester);
+      await approve(tester);
+      await tester.tap(find.text('Merge'));
+      await tester.pumpAndSettle();
+      provider
+        ..pushed = 'pushed'
+        ..failsNextDetails = 2;
+      await tapText(tester, 'Merge into main');
+      expect(find.text(GitFailure.offline.message), findsOne);
+      await tapText(tester, 'Merge into main');
+      expect(find.textContaining('There are new commits.'), findsOne);
+      expect(find.byType(MergeScreen), findsOne);
+      expect(provider.choices, isNull);
+      await tapText(tester, 'Merge into main');
+      expect(find.text('Merged into main.'), findsOne);
+      await waitForMessage(tester);
+    });
+
     testWidgets('looks what happened when the answer got lost', (tester) async {
       await open(tester);
       await approve(tester);
@@ -1301,6 +1511,9 @@ void main() {
       }
       expect(find.byType(EditScreen), findsNothing);
       expect(provider.sent, isEmpty);
+      await tapTip(tester, 'Edit title and description');
+      expect(find.text('Something else'), findsNothing);
+      expect(canSave(tester), isFalse);
     });
 
     testWidgets('a failure keeps what was written', (tester) async {

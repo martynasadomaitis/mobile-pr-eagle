@@ -14,13 +14,24 @@ class LoadError extends StatelessWidget {
   final Object error;
   final VoidCallback onRetry;
 
+  IconData get _icon => switch (error) {
+    GitException(:final failure) => switch (failure) {
+      GitFailure.offline => Icons.cloud_off,
+      GitFailure.signedOut || GitFailure.noPermission => Icons.lock_outline,
+      GitFailure.notFound => Icons.search_off,
+      GitFailure.rateLimited => Icons.hourglass_empty,
+      GitFailure.conflict || GitFailure.refused => Icons.error_outline,
+    },
+    _ => Icons.error_outline,
+  };
+
   @override
   Widget build(BuildContext context) => Center(
     child: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         children: [
-          Icon(Icons.cloud_off, size: 36, color: context.colors.mutedInk),
+          Icon(_icon, size: 36, color: context.colors.mutedInk),
           const SizedBox(height: 12),
           Text(
             errorMessage(error),
@@ -48,6 +59,28 @@ class ErrorText extends StatelessWidget {
     child: Text(
       errorMessage(error),
       style: TextStyle(fontSize: 14, color: context.colors.removed),
+    ),
+  );
+}
+
+/// Takes the place of a part of the screen that could not be drawn, because of
+/// a mistake in the app.
+class BrokenPart extends StatelessWidget {
+  const BrokenPart({super.key});
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(
+    color: Color(0xFF3A3530),
+    child: Center(
+      child: Text(
+        'This part cannot be shown.',
+        textDirection: TextDirection.ltr,
+        style: TextStyle(
+          fontFamily: AppFonts.ui,
+          fontSize: 14,
+          color: AppColors.onBar,
+        ),
+      ),
     ),
   );
 }

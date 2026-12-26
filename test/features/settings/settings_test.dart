@@ -98,6 +98,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('shows the licences of what the app uses', (tester) async {
+    await openApp(tester);
+    await openSettings(tester);
+    await tapText(tester, 'Open-source licenses');
+    expect(find.byType(LicensePage), findsOne);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('fits a small phone with large text', (tester) async {
     await openApp(tester, size: const Size(320, 480), textScale: 2);
     await openSettings(tester);

@@ -168,13 +168,16 @@ class _Header extends ConsumerWidget {
             ),
             if (!compact) ...[
               const SizedBox(height: 6),
-              const Text(
-                'Pull requests',
-                style: TextStyle(
-                  fontSize: 30,
-                  height: 34 / 30,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.6,
+              Semantics(
+                header: true,
+                child: const Text(
+                  'Pull requests',
+                  style: TextStyle(
+                    fontSize: 30,
+                    height: 34 / 30,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.6,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),

@@ -26,7 +26,7 @@ Built. Checked against made-up answers and public repositories, but not yet with
 
 - The account is stored encrypted by `flutter_secure_storage`, under one key: email, token, name, user ID and followed repositories. It stays on this phone: Android makes no backup of the app, and on iOS the entry is for this device only.
 - `BitbucketApi` sends the token only to `api.bitbucket.org`, only over HTTPS, and never writes it to logs. When Bitbucket redirects to another site, as for large files, the request goes there without it.
-- When Bitbucket answers 401, the app deletes the token and returns to signing in with a message. The email and the followed repositories stay for the same user, and so do unsent comments while the app runs. Another user finds none of them. However, unsaved changes to a title or description are lost.
+- When Bitbucket answers 401, the app deletes the token and returns to signing in with a message. The email and the followed repositories stay for the same user. So do unsent comments and unsaved changes to a title or description, while the app runs. Another user finds none of them.
 - Signing out asks first, and then deletes the account and unsent texts.
 
 **How it works**

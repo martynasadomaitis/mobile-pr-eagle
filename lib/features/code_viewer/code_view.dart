@@ -1486,6 +1486,8 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
           _ => false,
         },
         child: GestureDetector(
+          // A screen reader has an action on every line instead.
+          excludeFromSemantics: true,
           onTapUp: _onTapUp,
           onLongPressStart: _startWordSelection,
           onLongPressMoveUpdate: (details) => _dragTo(details.localPosition),

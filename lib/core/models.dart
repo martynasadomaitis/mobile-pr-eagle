@@ -130,6 +130,7 @@ class PullRequest {
   }
 
   PullRequest copyWith({
+    String? commit,
     String? title,
     String? description,
     PullRequestState? state,
@@ -145,7 +146,7 @@ class PullRequest {
     isDraft: isDraft,
     sourceBranch: sourceBranch,
     destinationBranch: destinationBranch,
-    commit: commit,
+    commit: commit ?? this.commit,
     reviewers: reviewers ?? this.reviewers,
     commentCount: commentCount ?? this.commentCount,
     mergeStrategies: mergeStrategies,

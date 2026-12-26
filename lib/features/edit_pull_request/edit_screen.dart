@@ -11,6 +11,7 @@ import '../../app/widgets/text_box.dart';
 import '../../app/widgets/toolbar.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
+import '../../git_providers/session.dart';
 
 /// Changes the title and the description of a pull request.
 class EditScreen extends ConsumerStatefulWidget {
@@ -23,6 +24,14 @@ class EditScreen extends ConsumerStatefulWidget {
 }
 
 typedef _Texts = ({String title, String description});
+
+/// What the user wrote and has neither saved nor discarded, with what they
+/// started from. Kept while the app runs, because the screen closes when their
+/// token expires.
+final _unsavedProvider = Provider((ref) {
+  ref.watch(userIdProvider);
+  return <PullRequestId, ({_Texts original, _Texts written})>{};
+});
 
 _Texts _textsOf(PullRequest pullRequest) =>
     (title: pullRequest.title.trim(), description: pullRequest.description);
@@ -46,6 +55,13 @@ class _EditScreenState extends ConsumerState<EditScreen> {
   /// What the user started from, or null until it has loaded.
   _Texts? _original;
   bool _isSaving = false;
+  late final _unsaved = ref.read(_unsavedProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    _fields.addListener(_keepUnsaved);
+  }
 
   @override
   void dispose() {
@@ -58,10 +74,22 @@ class _EditScreenState extends ConsumerState<EditScreen> {
       (title: _title.text.trim(), description: _description.text);
   bool get _isChanged => _original != null && _written != _original;
 
-  void _startFrom(_Texts texts) {
-    _original = texts;
-    _title.text = texts.title;
-    _description.text = texts.description;
+  void _keepUnsaved() {
+    final original = _original;
+    if (original == null) return;
+    if (_isChanged) {
+      _unsaved[widget.id] = (original: original, written: _written);
+    } else {
+      _unsaved.remove(widget.id);
+    }
+  }
+
+  void _start({required _Texts original, required _Texts written}) {
+    _original = null;
+    _title.text = written.title;
+    _description.text = written.description;
+    _original = original;
+    _keepUnsaved();
   }
 
   Future<void> _save() async {
@@ -89,10 +117,13 @@ class _EditScreenState extends ConsumerState<EditScreen> {
         final keepsMine = await _askWhichToKeep();
         if (!mounted || keepsMine == null) return;
         if (!keepsMine) {
-          _original = latest;
-          _title.text = title ?? latest.title;
-          _description.text = description ?? latest.description;
-          return;
+          return _start(
+            original: latest,
+            written: (
+              title: title ?? latest.title,
+              description: description ?? latest.description,
+            ),
+          );
         }
       }
       await provider.editPullRequest(
@@ -100,6 +131,7 @@ class _EditScreenState extends ConsumerState<EditScreen> {
         title: title ?? mine.title,
         description: description ?? mine.description,
       );
+      _unsaved.remove(id);
       if (mounted) navigator.pop();
     } on Object catch (error) {
       messenger
@@ -136,7 +168,9 @@ class _EditScreenState extends ConsumerState<EditScreen> {
       no: 'Go on writing',
       yes: 'Discard',
     );
-    if ((leaves ?? false) && mounted) navigator.pop();
+    if (!(leaves ?? false) || !mounted) return;
+    _unsaved.remove(widget.id);
+    navigator.pop();
   }
 
   @override
@@ -144,7 +178,12 @@ class _EditScreenState extends ConsumerState<EditScreen> {
     final provider = pullRequestProvider(widget.id);
     final loaded = ref.watch(provider);
     if (loaded.value case final pullRequest? when _original == null) {
-      _startFrom(_textsOf(pullRequest));
+      final texts = _textsOf(pullRequest);
+      final unsaved = _unsaved[widget.id];
+      _start(
+        original: unsaved?.original ?? texts,
+        written: unsaved?.written ?? texts,
+      );
     }
     return ListenableBuilder(
       listenable: _fields,
