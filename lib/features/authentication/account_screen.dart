@@ -24,7 +24,7 @@ class AccountScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final Session(:account, :isDemo) = ref.watch(sessionProvider);
     return ToolbarScreen(
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       toolbar: const Toolbar(title: 'Account'),
       child: SafeArea(
         top: false,
@@ -47,7 +47,7 @@ class AccountScreen extends ConsumerWidget {
                 onPressed: ref.read(sessionProvider.notifier).leaveDemo,
               ),
             ] else if (account != null) ...[
-              _person(account),
+              _person(context, account),
               if (account.repositories.isNotEmpty) ...[
                 const SizedBox(height: 22),
                 ..._repositories(context, account),
@@ -56,7 +56,7 @@ class AccountScreen extends ConsumerWidget {
               ActionButton(
                 'Sign out',
                 isFilled: false,
-                color: AppColors.removed,
+                color: context.colors.removed,
                 onPressed: () => unawaited(_signOut(context)),
               ),
             ],
@@ -66,7 +66,7 @@ class AccountScreen extends ConsumerWidget {
     );
   }
 
-  Widget _person(Account account) => Row(
+  Widget _person(BuildContext context, Account account) => Row(
     spacing: 12,
     children: [
       Avatar(
@@ -84,7 +84,7 @@ class AccountScreen extends ConsumerWidget {
             ),
             Text(
               account.email,
-              style: const TextStyle(fontSize: 14, color: AppColors.mutedInk),
+              style: TextStyle(fontSize: 14, color: context.colors.mutedInk),
             ),
           ],
         ),
@@ -102,7 +102,7 @@ class AccountScreen extends ConsumerWidget {
           ),
         ),
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: AppColors.link),
+          style: TextButton.styleFrom(foregroundColor: context.colors.link),
           onPressed: () => context.push(repositoriesPath),
           child: const Text('Change'),
         ),

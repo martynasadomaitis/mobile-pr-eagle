@@ -43,6 +43,7 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
   CommentTarget _target = onPullRequest;
 
   final _showsBars = ValueNotifier(true);
+  final _barScroll = BarScroll();
   ScrollDirection _direction = ScrollDirection.idle;
 
   @override
@@ -64,6 +65,7 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
   void _choose(int tab) {
     // Closes the keyboard of the file search.
     FocusManager.instance.primaryFocus?.unfocus();
+    _barScroll.reset();
     setState(() {
       _tab = tab;
       if (tab == 2) _hasOpenedComments = true;
@@ -80,12 +82,13 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
             SchedulerPhase.persistentCallbacks) {
       return;
     }
-    if (metrics.pixels <= topInset ||
-        metrics.pixels >= metrics.maxScrollExtent - 1) {
-      _showsBars.value = true;
-    } else if (_direction != ScrollDirection.idle) {
-      _showsBars.value = _direction == ScrollDirection.forward;
-    }
+    _showsBars.value = _barScroll.showsBars(
+      nowShown: _showsBars.value,
+      offset: metrics.pixels,
+      start: topInset,
+      end: metrics.maxScrollExtent,
+      byReader: _direction != ScrollDirection.idle,
+    );
   }
 
   @override
@@ -123,7 +126,7 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
     // The overview starts with the full title.
     final title = _tab == 0 ? null : pullRequest?.title;
     return ToolbarScreen(
-      backgroundColor: AppColors.ground,
+      backgroundColor: context.colors.ground,
       toolbar: !hasToolbar
           ? null
           : SlidingBar(
@@ -183,7 +186,7 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
               tab: 1,
               topInset: topInset + FileTreeView.searchHeight(context),
               child: Material(
-                color: AppColors.surface,
+                color: context.colors.surface,
                 child: FileTreeView(
                   widget.id,
                   topInset: topInset,

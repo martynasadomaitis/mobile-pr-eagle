@@ -30,7 +30,7 @@ class ReviewBar extends ConsumerWidget {
           Expanded(
             child: ActionButton(
               'Decline',
-              color: AppColors.removed,
+              color: context.colors.removed,
               isFilled: false,
               onPressed: () => unawaited(_askToDecline(context, id)),
             ),
@@ -41,7 +41,7 @@ class ReviewBar extends ConsumerWidget {
                 toggled: isApproved,
                 child: ActionButton(
                   isApproved ? 'Approved' : 'Approve',
-                  color: AppColors.added,
+                  color: context.colors.added,
                   isFilled: isApproved,
                   onPressed: () =>
                       unawaited(_setApproved(context, ref, !isApproved)),
@@ -92,7 +92,7 @@ Future<void> _askToDecline(BuildContext context, PullRequestId id) =>
       useSafeArea: true,
       // Dragging would close it while the request is on its way.
       enableDrag: false,
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       builder: (_) => _DeclineSheet(id),
     );
 
@@ -164,12 +164,12 @@ class _DeclineSheetState extends ConsumerState<_DeclineSheet> {
                 style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 "A declined pull request can't be reopened. The branch stays.",
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.45,
-                  color: AppColors.mutedInk,
+                  color: context.colors.mutedInk,
                 ),
               ),
               const SizedBox(height: 12),
@@ -182,7 +182,7 @@ class _DeclineSheetState extends ConsumerState<_DeclineSheet> {
                   minLines: 2,
                   maxLines: 5,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: textBox(),
+                  decoration: textBox(context),
                 ),
               ),
               if (_error case final error?)
@@ -193,7 +193,7 @@ class _DeclineSheetState extends ConsumerState<_DeclineSheet> {
               const SizedBox(height: 14),
               ActionButton(
                 'Decline pull request',
-                color: AppColors.removed,
+                color: context.colors.removed,
                 isBusy: _isSending,
                 onPressed: _decline,
               ),
@@ -201,7 +201,7 @@ class _DeclineSheetState extends ConsumerState<_DeclineSheet> {
               TextButton(
                 onPressed: _isSending ? null : () => Navigator.pop(context),
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.ink,
+                  foregroundColor: context.colors.ink,
                   minimumSize: const Size(0, 44),
                   textStyle: const TextStyle(
                     fontFamily: AppFonts.ui,

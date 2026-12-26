@@ -156,10 +156,10 @@ void main() {
     int? top() => code(
       tester,
     ).lines[view().positionAt(const Offset(100, 81)).line]!.number;
-    await tester.drag(find.byType(CodeView), const Offset(0, -1500));
+    await tester.drag(find.byType(CodeView), const Offset(0, -1560));
     await tester.pumpAndSettle();
     // Brings the toolbar back.
-    await tester.drag(find.byType(CodeView), const Offset(0, 60));
+    await tester.drag(find.byType(CodeView), const Offset(0, 120));
     await tester.pumpAndSettle();
     final before = top();
 
@@ -330,7 +330,7 @@ void main() {
     ).lines[view().positionAt(const Offset(100, 81)).line]!.number;
     await tester.drag(find.byType(CodeView), const Offset(0, -900));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(CodeView), const Offset(0, 60));
+    await tester.drag(find.byType(CodeView), const Offset(0, 120));
     await tester.pumpAndSettle();
     final before = top();
     await tester.tap(find.byTooltip('Show all unchanged lines'));

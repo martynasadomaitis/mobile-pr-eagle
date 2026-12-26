@@ -10,11 +10,13 @@ import '../features/edit_pull_request/edit_screen.dart';
 import '../features/pull_request_list/pull_request_list_screen.dart';
 import '../features/pull_request_overview/pull_request_screen.dart';
 import '../features/review_actions/merge_screen.dart';
+import '../features/settings/settings_screen.dart';
 import '../git_providers/session.dart';
 
 const signInPath = '/sign-in';
 const accountPath = '/account';
 const repositoriesPath = '/repositories';
+const settingsPath = '/settings';
 
 /// Such as `/pull-requests/acme-pay/billing-api/482`.
 String pullRequestPath(PullRequestId id) =>
@@ -64,6 +66,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: repositoriesPath,
         builder: (context, state) => const RepositoriesScreen(),
+      ),
+      GoRoute(
+        path: settingsPath,
+        builder: (context, state) => const SettingsScreen(),
       ),
       GoRoute(
         path: '/',

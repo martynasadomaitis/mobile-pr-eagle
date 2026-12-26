@@ -282,9 +282,9 @@ class _FileViewState extends ConsumerState<FileView> {
     return Container(
       key: _threadKeys[thread.id] ??= GlobalKey(),
       padding: const EdgeInsets.fromLTRB(12, 0, 5, 2),
-      decoration: const BoxDecoration(
-        color: AppColors.commentGround,
-        border: Border(bottom: BorderSide(color: AppColors.divider)),
+      decoration: BoxDecoration(
+        color: context.colors.commentGround,
+        border: Border(bottom: BorderSide(color: context.colors.divider)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -294,7 +294,7 @@ class _FileViewState extends ConsumerState<FileView> {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 lines == null ? 'Whole file' : linesLabel(lines),
-                style: const TextStyle(fontSize: 12, color: AppColors.mutedInk),
+                style: TextStyle(fontSize: 12, color: context.colors.mutedInk),
               ),
             ),
           CommentThreadView(
@@ -399,7 +399,7 @@ class _CommentsFailed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    color: AppColors.commentGround,
+    color: context.colors.commentGround,
     padding: const EdgeInsets.only(left: 12, right: 5),
     child: Row(
       children: [
@@ -427,7 +427,7 @@ class _Message extends StatelessWidget {
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 16, color: AppColors.mutedInk),
+        style: TextStyle(fontSize: 16, color: context.colors.mutedInk),
       ),
     ),
   );

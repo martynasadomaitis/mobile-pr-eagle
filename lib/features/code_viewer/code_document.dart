@@ -6,13 +6,16 @@ import '../../core/diff.dart';
 
 export '../../core/diff.dart' show LineKind, TextPart;
 
-/// A coloured part of a line. Offsets count characters of the source text.
+/// A part of a line with its own colour. Offsets count characters of the source
+/// text.
 class CodeSpan {
-  const CodeSpan(this.start, this.end, this.color);
+  const CodeSpan(this.start, this.end, this.scope);
 
   final int start;
   final int end;
-  final Color color;
+
+  /// What it is to highlight.js, such as `title.function`.
+  final String scope;
 }
 
 /// One line of code as it appears in the viewer.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -32,10 +33,10 @@ class Toolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: AppColors.ink,
+    color: context.colors.bar,
     textStyle: Theme.of(
       context,
-    ).textTheme.bodyMedium!.copyWith(color: AppColors.surface),
+    ).textTheme.bodyMedium!.copyWith(color: AppColors.onBar),
     child: SafeArea(
       top: false,
       bottom: false,
@@ -126,7 +127,7 @@ class Toolbar extends StatelessWidget {
           style: const TextStyle(
             fontSize: 11,
             height: 1.2,
-            color: AppColors.onInkMuted,
+            color: AppColors.onBarMuted,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -142,7 +143,7 @@ class ToolbarButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPressed,
-    this.color = AppColors.surface,
+    this.color = AppColors.onBar,
   });
 
   final IconData icon;
@@ -211,8 +212,8 @@ class ToolbarTabs extends StatelessWidget {
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: index == selected
-                        ? AppColors.ink
-                        : AppColors.surface,
+                        ? AppColors.onBright
+                        : AppColors.onBar,
                   ),
                 ),
               ),
@@ -223,7 +224,7 @@ class ToolbarTabs extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: AppColors.inkRaised,
+        color: context.colors.barRaised,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -233,6 +234,59 @@ class ToolbarTabs extends StatelessWidget {
             : tabs,
       ),
     );
+  }
+}
+
+/// Decides whether the bars over a list show, from how far the reader scrolls.
+/// Small movements, such as those of a resting finger, change nothing.
+class BarScroll {
+  static const _hideAfter = 24.0;
+
+  /// Longer, because the bars then cover what the reader is looking at.
+  static const _showAfter = 72.0;
+
+  /// The furthest place since the bars last changed. The distance back from it
+  /// counts.
+  double? _from;
+  double? _last;
+
+  /// Starts again, for another list.
+  void reset() => _from = _last = null;
+
+  /// Whether the bars show now that the list is at [offset] out of [end]. They
+  /// always do down to [start], where nothing would be in their place, and at
+  /// the end. Without [byReader], as when a button moves the list, they stay as
+  /// they are.
+  bool showsBars({
+    required bool nowShown,
+    required double offset,
+    required double start,
+    required double end,
+    required bool byReader,
+  }) {
+    final moved = offset - (_last ?? offset);
+    _last = offset;
+    if (offset <= start || offset >= end - 1) {
+      _from = math.max(offset, start);
+      return true;
+    }
+    final from = _from ?? offset;
+    if (!byReader) {
+      _from = from + moved;
+      return nowShown;
+    }
+    if (nowShown) {
+      _from = math.min(from, offset);
+      // This close to the end, they would soon return.
+      if (offset - _from! < _hideAfter || end - offset < _showAfter) {
+        return true;
+      }
+    } else {
+      _from = math.max(from, offset);
+      if (_from! - offset < _showAfter) return false;
+    }
+    _from = offset;
+    return !nowShown;
   }
 }
 
@@ -338,16 +392,14 @@ class _ToolbarScreenState extends State<ToolbarScreen> {
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: SystemUiOverlayStyle.light.copyWith(
-      systemNavigationBarIconBrightness: Brightness.dark,
-    ),
+    value: context.phoneBars,
     child: Scaffold(
       backgroundColor: widget.backgroundColor,
       bottomNavigationBar: switch (widget.bottomBar) {
         null => null,
         final bar => Material(
-          color: AppColors.surface,
-          shape: const Border(top: BorderSide(color: AppColors.divider)),
+          color: context.colors.surface,
+          shape: Border(top: BorderSide(color: context.colors.divider)),
           child: Padding(
             padding: EdgeInsets.only(
               bottom: MediaQuery.viewInsetsOf(context).bottom,
@@ -360,7 +412,7 @@ class _ToolbarScreenState extends State<ToolbarScreen> {
         children: [
           // Stays behind the status bar when the toolbar hides.
           Container(
-            color: AppColors.ink,
+            color: context.colors.bar,
             height: MediaQuery.paddingOf(context).top,
           ),
           Expanded(

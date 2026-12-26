@@ -153,8 +153,11 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
             itemCount: sorted.isEmpty ? 1 : sorted.length,
             itemBuilder: (context, index) {
               if (sorted.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 48,
+                  ),
                   child: Text(
                     'No comments yet. To comment on code, open a file and tap a '
                     'line number.',
@@ -162,7 +165,7 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
                     style: TextStyle(
                       fontSize: 16,
                       height: 1.4,
-                      color: AppColors.mutedInk,
+                      color: context.colors.mutedInk,
                     ),
                   ),
                 );
@@ -174,7 +177,7 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
                 key: widget.target.replyTo?.id == thread.id
                     ? _targetKey
                     : ValueKey(thread.id),
-                color: AppColors.surface,
+                color: context.colors.surface,
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.fromLTRB(14, 2, 7, 4),
                 child: CommentThreadView(
@@ -265,7 +268,7 @@ class _Place extends StatelessWidget {
         isOutdated ? '$name · Outdated' : name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: _style.copyWith(color: AppColors.mutedInk),
+        style: _style.copyWith(color: context.colors.mutedInk),
       );
     }
     return InkWell(
@@ -277,7 +280,7 @@ class _Place extends StatelessWidget {
           name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: _style.copyWith(color: AppColors.link),
+          style: _style.copyWith(color: context.colors.link),
         ),
       ),
     );
@@ -316,9 +319,9 @@ class _CommentedLine extends ConsumerWidget {
       margin: const EdgeInsets.only(right: 7, bottom: 2),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       color: switch (line?.kind) {
-        LineKind.added => AppColors.addedGround,
-        LineKind.removed => AppColors.removedGround,
-        _ => AppColors.ground,
+        LineKind.added => context.colors.addedGround,
+        LineKind.removed => context.colors.removedGround,
+        _ => context.colors.ground,
       },
       child: Text(
         line?.text.trim() ?? '',

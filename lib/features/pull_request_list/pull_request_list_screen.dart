@@ -40,7 +40,7 @@ class _PullRequestListScreenState extends ConsumerState<PullRequestListScreen> {
       if (!didPop) setState(() => _query = null);
     },
     child: Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       body: Column(
         children: [
           _Header(
@@ -111,23 +111,30 @@ class _Header extends ConsumerWidget {
       if (provider is DemoGitProvider)
         IconButton(
           icon: const Icon(Icons.bug_report_outlined),
-          color: AppColors.surface,
+          color: AppColors.onBar,
           tooltip: 'Demo options',
           onPressed: () => showDemoMenu(context, provider),
         ),
       IconButton(
         icon: Icon(query == null ? Icons.search : Icons.close),
-        color: AppColors.surface,
+        color: AppColors.onBar,
         tooltip: query == null ? 'Search pull requests' : 'Close search',
         onPressed: () => onQuery(query == null ? '' : null),
       ),
-      if (query == null)
+      if (query == null) ...[
+        IconButton(
+          icon: const Icon(Icons.settings_outlined),
+          color: AppColors.onBar,
+          tooltip: 'Settings',
+          onPressed: () => context.push(settingsPath),
+        ),
         IconButton(
           icon: const Icon(Icons.account_circle_outlined),
-          color: AppColors.surface,
+          color: AppColors.onBar,
           tooltip: 'Account',
           onPressed: () => context.push(accountPath),
         ),
+      ],
     ];
     return DarkHeader(
       child: Padding(
@@ -198,7 +205,7 @@ class _TabPill extends StatelessWidget {
     selected: selected,
     button: true,
     child: Material(
-      color: selected ? AppColors.beak : AppColors.inkRaised,
+      color: selected ? AppColors.beak : context.colors.barRaised,
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -212,7 +219,7 @@ class _TabPill extends StatelessWidget {
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
-              color: selected ? AppColors.ink : AppColors.surface,
+              color: selected ? AppColors.onBright : AppColors.onBar,
             ),
           ),
         ),
@@ -232,10 +239,10 @@ class _SearchField extends StatelessWidget {
     onChanged: onChanged,
     textInputAction: TextInputAction.search,
     cursorColor: AppColors.beak,
-    style: const TextStyle(fontSize: 16, color: AppColors.surface),
+    style: const TextStyle(fontSize: 16, color: AppColors.onBar),
     decoration: const InputDecoration(
       hintText: 'Title, repository, number or author',
-      hintStyle: TextStyle(color: AppColors.onInkMuted),
+      hintStyle: TextStyle(color: AppColors.onBarMuted),
       border: InputBorder.none,
     ),
   );
@@ -320,7 +327,7 @@ class _Empty extends StatelessWidget {
         child: Text(
           message,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 16, color: AppColors.mutedInk),
+          style: TextStyle(fontSize: 16, color: context.colors.mutedInk),
         ),
       ),
     ),
@@ -340,16 +347,17 @@ class _PullRequestRow extends ConsumerWidget {
       pullRequest,
       ref.watch(buildsProvider(revision)).current,
       mergeChecks: () => ref.watch(mergeChecksProvider(pullRequest.id)).current,
+      colors: context.colors,
     );
-    const muted = TextStyle(fontSize: 13, color: AppColors.mutedInk);
+    final muted = TextStyle(fontSize: 13, color: context.colors.mutedInk);
     return MergeSemantics(
       child: InkWell(
         onTap: () => context.push(pullRequestPath(pullRequest.id)),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 14),
           margin: const EdgeInsets.symmetric(horizontal: 20),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.divider)),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: context.colors.divider)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,

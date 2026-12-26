@@ -105,7 +105,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     return PopScope(
       canPop: !_isMerging,
       child: ToolbarScreen(
-        backgroundColor: AppColors.ground,
+        backgroundColor: context.colors.ground,
         toolbar: Toolbar(
           title: 'Merge #${widget.id.number}',
           subtitle: pullRequest == null
@@ -186,7 +186,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                 visualDensity: const VisualDensity(vertical: -2),
                 contentPadding: EdgeInsets.zero,
                 horizontalTitleGap: 6,
-                activeColor: AppColors.ink,
+                activeColor: context.colors.ink,
                 title: Text(
                   strategy.label,
                   style: const TextStyle(
@@ -196,9 +196,9 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                 ),
                 subtitle: Text(
                   strategy.explain(pullRequest.destinationBranch),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
-                    color: AppColors.mutedInk,
+                    color: context.colors.mutedInk,
                   ),
                 ),
               ),
@@ -222,7 +222,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
             maxLines: 8,
             textCapitalization: TextCapitalization.sentences,
             style: const TextStyle(fontSize: 15, height: 1.4),
-            decoration: textBox(),
+            decoration: textBox(context),
           ),
         ),
         const SizedBox(height: 4),
@@ -235,8 +235,8 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
         contentPadding: EdgeInsets.zero,
         horizontalTitleGap: 6,
         dense: true,
-        activeColor: AppColors.ink,
-        checkColor: AppColors.surface,
+        activeColor: context.colors.ink,
+        checkColor: context.colors.surface,
         title: const Text(
           'Delete the source branch after merging',
           style: TextStyle(fontSize: 15),
@@ -283,7 +283,7 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 8),
     child: Material(
-      color: AppColors.surface,
+      color: context.colors.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
         child: Column(
@@ -314,8 +314,12 @@ class _Summary extends ConsumerWidget {
     final builds = ref.watch(buildsProvider(pullRequest.revision));
     bool anyBuild(BuildState state) =>
         builds.current?.any((build) => build.state == state) ?? false;
-    const good = AppColors.added, bad = AppColors.removed;
-    const unsure = AppColors.attention, plain = AppColors.mutedInk;
+    final AppColors(
+      added: good,
+      removed: bad,
+      attention: unsure,
+      mutedInk: plain,
+    ) = context.colors;
     final facts = [
       switch (state) {
         PullRequestState.open => null,

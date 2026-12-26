@@ -23,6 +23,11 @@ void main() {
 
       await openApp(tester, size: size);
       await expectImage('list');
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await expectImage('settings');
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
       await tapText(tester, 'Retry failed webhooks');
       await expectImage('overview');
       await tapText(tester, 'Files 7');
@@ -109,6 +114,41 @@ void main() {
       await expectImage('reply');
     });
   }
+
+  testWidgets('the dark theme', (tester) async {
+    Future<void> expectImage(String name) => expectLater(
+      find.byType(PrEagleApp),
+      matchesGoldenFile('images/dark_$name.png'),
+    );
+
+    await openApp(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Dark');
+    await expectImage('settings');
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await expectImage('list');
+    await tapText(tester, 'Retry failed webhooks');
+    await expectImage('overview');
+    await tester.tap(find.text('Merge'));
+    await tester.pumpAndSettle();
+    await expectImage('merge');
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Files 7');
+    await tester.tap(find.bySemanticsLabel('Reviewed backoff.ts'));
+    await tester.pumpAndSettle();
+    await expectImage('files');
+    await tapText(tester, 'deliver.ts');
+    await expectImage('viewer');
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Comments 5');
+    await expectImage('comments');
+    await tapText(tester, 'deliver.ts:20');
+    await expectImage('thread_in_code');
+  });
 
   testWidgets('comments with wide content', (tester) async {
     await openApp(tester);

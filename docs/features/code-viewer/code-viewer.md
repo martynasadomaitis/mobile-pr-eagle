@@ -8,7 +8,7 @@
 - Line numbers and code scroll sideways together, so line numbers do not take up the screen when zoomed in.
 - A horizontal scrollbar shows that some text does not fit.
 - The vertical scrollbar has a track that shows, by colour, where the changes are.
-- The toolbar is compact and hides when scrolling down. It has arrow buttons for the previous and next change. In landscape, they are just before the button that turns the screen.
+- The toolbar is compact and hides when scrolling down. Small movements of the finger do not hide it or bring it back. It has arrow buttons for the previous and next change. In landscape, they are just before the button that turns the screen.
 - The change that an arrow leads to lights up for a moment.
 - A toolbar button shows or hides all unchanged lines in the diffs. The choice is remembered between files.
 - In side by side, the separator can be dragged to see more of one version and less of the other. Its position is remembered between files. It has no handle, because that would cover comments.
@@ -49,7 +49,7 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - `StoredSetting` keeps the zoom, the separator and the choice of unchanged lines on the phone, so they also apply after a restart.
 - The toolbar (`CodeToolbar`, built from the shared `Toolbar`) lies over the code in rows of 40 px. Portrait has a second row with the views and "Mark reviewed", and a bar at the bottom to move between files. Landscape fits everything in one row. `ToolbarScreen` hides the phone's status bar there.
 - A long file name goes down from 15 to 11 px. If it still does not fit, its end is cut off.
-- The bars slide away on scrolling down. They return on scrolling up and at both ends of the file, without moving the code.
+- The bars slide away after scrolling down 24 px. They return after scrolling up 72 px and at both ends of the file, without moving the code. `BarScroll` measures this from the furthest place reached, so moving back and forth over less does nothing. Several short drags count together.
 - An arrow places the change just below the toolbar, with two lines above it for context. After scrolling by hand, the arrows start from what is on screen. An arrow is dimmed when there is no further change that way.
 - The lines of that change turn yellow and fade back within a second.
 - The change track (`ChangeTrack`) is also the vertical scrollbar. Removed lines are red in its left lane and added lines green in its right lane, so they can be told apart by position too. Touching or dragging it moves through the file. Drags can also start just beside it, where taps still reach the code.

@@ -9,7 +9,7 @@
 
 Built.
 
-- Three tabs: Reviewing, Mine and All open. The workspace name and search are in the header. Search looks at the title, repository, number and author of the pull requests in the current tab.
+- Three tabs: Reviewing, Mine and All open. The workspace name, search, [settings](../settings/settings.md) and the account are in the header. Search looks at the title, repository, number and author of the pull requests in the current tab.
 - Each row shows title, repository, number, age, status, lines added and removed, and comment count.
 - The app asks each followed repository for its open pull requests, once for all three tabs. **Reviewing** has those where the user is a reviewer, and **Mine** those that the user wrote.
 - If a followed repository can no longer be seen, the list says which one, instead of leaving out its pull requests without a word.

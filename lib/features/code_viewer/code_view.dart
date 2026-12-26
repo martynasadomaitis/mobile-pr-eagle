@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../../app/theme.dart';
 import '../../app/widgets/scroll_to_show.dart';
 import '../../app/widgets/sideways.dart';
+import '../../app/widgets/toolbar.dart';
 import 'change_track.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
@@ -250,6 +251,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     ).chain(CurveTween(curve: const Interval(0.4, 1, curve: Curves.easeOut))),
   );
   ScrollDirection _direction = ScrollDirection.idle;
+  final _barScroll = BarScroll();
 
   // Selecting
   late final Ticker _autoScroll;
@@ -288,7 +290,13 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final fontSize = MediaQuery.textScalerOf(context).scale(13);
-    if (_metrics?.fontSize == fontSize) return;
+    final colors = context.codeColors;
+    if (_metrics?.fontSize == fontSize) {
+      if (_cache.colors == colors) return;
+      _cache.dispose();
+      _cache = CodeLayoutCache(_metrics!, colors);
+      return;
+    }
     if (_metrics == null) return _measure(fontSize);
     _keepingPlace(() => _measure(fontSize));
     _updateAfterLayout();
@@ -382,7 +390,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     }
     final metrics = CodeMetrics(fontSize: fontSize, highestNumber: highest);
     _metrics = metrics;
-    _cache = CodeLayoutCache(metrics);
+    _cache = CodeLayoutCache(metrics, context.codeColors);
     _contentWidths = [for (final lines in columns) metrics.contentWidth(lines)];
     _rows = CodeRows(columns, _partWidth);
   }
@@ -712,13 +720,13 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
     final controller = widget.controller;
     if (controller == null || !_scrollY.hasClients) return;
     controller._update(
-      toolbarVisible: _y <= widget.topInset || _y >= _maxY - 1
-          ? true
-          : switch (_direction) {
-              ScrollDirection.reverse => false,
-              ScrollDirection.forward => true,
-              ScrollDirection.idle => null,
-            },
+      toolbarVisible: _barScroll.showsBars(
+        nowShown: controller.toolbarVisible,
+        offset: _y,
+        start: widget.topInset,
+        end: _maxY,
+        byReader: _direction != ScrollDirection.idle,
+      ),
       hasPreviousChange: _changeFrom(-1) != null,
       hasNextChange: _changeFrom(1) != null,
     );
@@ -1416,7 +1424,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
                 right: 0,
                 width: ChangeTrack.width,
                 height: widget.topInset,
-                child: const ColoredBox(color: CodeColors.track),
+                child: ColoredBox(color: context.codeColors.track),
               ),
               Positioned(
                 top: widget.topInset,
@@ -1484,7 +1492,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
           onLongPressEnd: (_) => _endDrag(),
           onLongPressCancel: _endDrag,
           child: ColoredBox(
-            color: AppColors.surface,
+            color: context.colors.surface,
             child: _withSideScrolls(
               _SidewaysScrollbar(
                 controller: widget.controller,

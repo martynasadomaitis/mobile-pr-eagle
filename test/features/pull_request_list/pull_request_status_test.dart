@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pr_eagle/app/theme.dart';
 import 'package:pr_eagle/core/models.dart';
 import 'package:pr_eagle/features/pull_request_list/pull_request_status.dart';
 
@@ -32,6 +33,7 @@ void main() {
       hasConflicts: conflicts,
       isBlocked: isBlocked,
     ),
+    colors: AppColors.light,
   ).text;
 
   test('shows the most urgent thing first', () {

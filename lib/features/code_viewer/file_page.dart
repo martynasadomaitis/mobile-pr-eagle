@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import '../../core/diff.dart';
 import '../../core/highlight/highlighter.dart';
 import '../../core/models.dart';
-import 'code_colors.dart';
 import 'code_document.dart';
 
 /// How many lines at the start and at the end of a [Gap] are shown.
@@ -204,7 +203,7 @@ List<CodeSpan> _spans(
 }) => [
   if (number != null && tokens != null && number <= tokens.length)
     for (final (:start, :end, :scope) in tokens[number - 1])
-      CodeSpan(start + shift, end + shift, CodeColors.forScope(scope)),
+      CodeSpan(start + shift, end + shift, scope),
 ];
 
 /// Every [DiffLine] and [Gap] to show, in order.

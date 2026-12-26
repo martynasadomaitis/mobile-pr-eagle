@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
 
@@ -64,7 +63,7 @@ class ChangeTrack extends StatelessWidget {
             },
             child: CustomPaint(
               size: Size(width, constraints.maxHeight),
-              painter: _TrackPainter(moved, marks, window),
+              painter: _TrackPainter(moved, marks, window, context.codeColors),
             ),
           ),
         ),
@@ -74,18 +73,19 @@ class ChangeTrack extends StatelessWidget {
 }
 
 class _TrackPainter extends CustomPainter {
-  _TrackPainter(Listenable moved, this.marks, this.window)
+  _TrackPainter(Listenable moved, this.marks, this.window, this.colors)
     : super(repaint: moved);
 
   final ValueGetter<List<TrackMark>> marks;
   final ValueGetter<TrackWindow> window;
+  final CodeColors colors;
 
   static const _shortestMark = 3.0;
   static const _shortestThumb = 32.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = CodeColors.track;
+    final paint = Paint()..color = colors.track;
     canvas.drawRect(Offset.zero & size, paint);
 
     for (final mark in marks()) {
@@ -95,7 +95,7 @@ class _TrackPainter extends CustomPainter {
         (mark.bottom - mark.top) * size.height,
       );
       final added = mark.kind == LineKind.added;
-      paint.color = added ? CodeColors.addedMark : CodeColors.removedMark;
+      paint.color = added ? colors.addedMark : colors.removedMark;
       canvas.drawRect(
         Rect.fromLTWH(
           added ? size.width / 2 + 0.5 : 2,
@@ -116,11 +116,11 @@ class _TrackPainter extends CustomPainter {
       Rect.fromLTWH(0, thumbTop, size.width, height).deflate(0.5),
       const Radius.circular(3),
     );
-    canvas.drawRRect(thumb, paint..color = AppColors.ink.withAlpha(0x33));
+    canvas.drawRRect(thumb, paint..color = colors.app.ink.withAlpha(0x33));
     canvas.drawRRect(
       thumb,
       paint
-        ..color = AppColors.ink.withAlpha(0x99)
+        ..color = colors.app.ink.withAlpha(0x99)
         ..style = PaintingStyle.stroke,
     );
   }

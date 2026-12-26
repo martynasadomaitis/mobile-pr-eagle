@@ -35,7 +35,11 @@ class Avatar extends StatelessWidget {
         child: Text(
           initials.toUpperCase(),
           textScaler: TextScaler.noScaling,
-          style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            fontSize: size * 0.36,
+            fontWeight: FontWeight.w700,
+            color: AppColors.onBright,
+          ),
         ),
       ),
     );

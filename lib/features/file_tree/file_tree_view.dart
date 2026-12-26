@@ -275,13 +275,13 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const border = OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(10)),
-      borderSide: BorderSide(color: AppColors.outline),
+    final border = OutlineInputBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(10)),
+      borderSide: BorderSide(color: context.colors.outline),
     );
     return Container(
       height: FileTreeView.searchHeight(context),
-      color: AppColors.ground,
+      color: context.colors.ground,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(
         spacing: 12,
@@ -291,14 +291,14 @@ class _Summary extends StatelessWidget {
               onChanged: onQuery,
               textInputAction: TextInputAction.search,
               style: const TextStyle(fontSize: 16),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 isDense: true,
                 filled: true,
-                fillColor: AppColors.surface,
+                fillColor: context.colors.surface,
                 hintText: 'Find a file',
-                prefixIcon: Icon(Icons.search, size: 18),
-                prefixIconConstraints: BoxConstraints(minWidth: 36),
-                contentPadding: EdgeInsets.symmetric(vertical: 8),
+                prefixIcon: const Icon(Icons.search, size: 18),
+                prefixIconConstraints: const BoxConstraints(minWidth: 36),
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 border: border,
                 enabledBorder: border,
               ),
@@ -357,9 +357,9 @@ class _FolderTile extends StatelessWidget {
             Icon(
               isOpen ? Icons.expand_more : Icons.chevron_right,
               size: 15,
-              color: AppColors.mutedInk,
+              color: context.colors.mutedInk,
             ),
-            const Icon(Icons.folder, size: 15, color: AppColors.outline),
+            Icon(Icons.folder, size: 15, color: context.colors.outline),
             Text(
               row.name,
               maxLines: 1,
@@ -418,8 +418,8 @@ class _FileTile extends StatelessWidget {
               value: isReviewed,
               onChanged: onReviewed == null ? null : (_) => onReviewed!(),
               semanticLabel: 'Reviewed ${file.name}',
-              activeColor: AppColors.ink,
-              checkColor: AppColors.surface,
+              activeColor: context.colors.ink,
+              checkColor: context.colors.surface,
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               visualDensity: VisualDensity.compact,
             ),
@@ -442,7 +442,7 @@ class _FileTile extends StatelessWidget {
             children: [
               SizedBox(width: _indent(depth) - 3),
               _ChangeBadge(file.change),
-              _name(),
+              _name(context),
             ],
           ),
         ),
@@ -459,9 +459,12 @@ class _FileTile extends StatelessWidget {
             children: [
               if (commentCount > 0) CommentCount(commentCount),
               if (file.isBinary)
-                const Text(
+                Text(
                   'binary',
-                  style: TextStyle(fontSize: 12, color: AppColors.mutedInk),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.colors.mutedInk,
+                  ),
                 )
               else
                 ChangeCounts(file.lines),
@@ -472,7 +475,7 @@ class _FileTile extends StatelessWidget {
     ],
   );
 
-  Widget _name() {
+  Widget _name(BuildContext context) {
     final folder = file.path.split('/')..removeLast();
     final note = [
       if (showFolder && folder.isNotEmpty) folder.join('/'),
@@ -484,7 +487,7 @@ class _FileTile extends StatelessWidget {
           TextSpan(
             text: file.name,
             style: TextStyle(
-              color: isReviewed ? AppColors.mutedInk : AppColors.ink,
+              color: isReviewed ? context.colors.mutedInk : context.colors.ink,
               decoration: file.change == FileChange.deleted
                   ? TextDecoration.lineThrough
                   : null,
@@ -493,7 +496,7 @@ class _FileTile extends StatelessWidget {
           if (note.isNotEmpty)
             TextSpan(
               text: '  $note',
-              style: const TextStyle(fontSize: 12, color: AppColors.mutedInk),
+              style: TextStyle(fontSize: 12, color: context.colors.mutedInk),
             ),
         ],
       ),
@@ -514,26 +517,26 @@ class _ChangeBadge extends StatelessWidget {
       FileChange.added => (
         'A',
         'Added',
-        AppColors.addedGround,
-        AppColors.added,
+        context.colors.addedGround,
+        context.colors.added,
       ),
       FileChange.modified => (
         'M',
         'Modified',
-        const Color(0xFFFFE9B8),
-        const Color(0xFF6B4300),
+        context.colors.modifiedGround,
+        context.colors.modified,
       ),
       FileChange.deleted => (
         'D',
         'Deleted',
-        AppColors.removedGround,
-        AppColors.removed,
+        context.colors.removedGround,
+        context.colors.removed,
       ),
       FileChange.renamed => (
         'R',
         'Renamed',
-        const Color(0xFFDCE9F7),
-        AppColors.link,
+        context.colors.renamedGround,
+        context.colors.link,
       ),
     };
     return Container(

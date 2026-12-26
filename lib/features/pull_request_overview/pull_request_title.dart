@@ -46,10 +46,10 @@ class Branches extends StatelessWidget {
         TextSpan(text: pullRequest.destinationBranch),
       ],
     ),
-    style: const TextStyle(
+    style: TextStyle(
       fontFamily: AppFonts.code,
       fontSize: 12,
-      color: AppColors.mutedInk,
+      color: context.colors.mutedInk,
     ),
   );
 }

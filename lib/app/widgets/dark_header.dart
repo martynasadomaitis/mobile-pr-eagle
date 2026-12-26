@@ -15,14 +15,14 @@ class DarkHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: SystemUiOverlayStyle.light,
+    value: context.phoneBars,
     child: Material(
-      color: AppColors.ink,
+      color: context.colors.bar,
       textStyle: Theme.of(
         context,
-      ).textTheme.bodyMedium!.copyWith(color: AppColors.surface),
+      ).textTheme.bodyMedium!.copyWith(color: AppColors.onBar),
       child: IconTheme.merge(
-        data: const IconThemeData(color: AppColors.surface),
+        data: const IconThemeData(color: AppColors.onBar),
         child: SafeArea(bottom: false, child: child),
       ),
     ),

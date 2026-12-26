@@ -24,7 +24,7 @@ class SidewaysScrollbar extends StatelessWidget {
     controller: scroll,
     thumbVisibility: true,
     interactive: false,
-    thumbColor: AppColors.ink.withAlpha(0x80),
+    thumbColor: context.colors.ink.withAlpha(0x80),
     radius: const Radius.circular(2),
     thickness: 4,
     crossAxisMargin: 2,

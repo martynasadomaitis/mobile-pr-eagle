@@ -562,14 +562,14 @@ void main() {
             await tester.pumpAndSettle();
           }
           // Brings the toolbar back.
-          await tester.drag(find.byType(ListView), const Offset(0, 60));
+          await tester.drag(find.byType(ListView), const Offset(0, 120));
           await tester.pumpAndSettle();
           await tapText(tester, 'Files');
           for (var i = 0; i < 3; i++) {
             await tester.drag(find.byType(ListView), const Offset(0, -300));
             await tester.pumpAndSettle();
           }
-          await tester.drag(find.byType(ListView), const Offset(0, 60));
+          await tester.drag(find.byType(ListView), const Offset(0, 120));
           await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('Back'));
           await tester.pumpAndSettle();
@@ -601,6 +601,9 @@ void main() {
     await drag(-400);
     expect(top('Overview'), lessThan(0));
     expect(tester.getBottomLeft(search).dy, lessThan(0));
+    // A finger that moves back a little brings nothing back.
+    await drag(60);
+    expect(top('Overview'), lessThan(0));
     await drag(60);
     expect((top('Overview'), tester.getTopLeft(search).dy), shown);
 
@@ -623,20 +626,39 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -150));
     await tester.pumpAndSettle();
     expect(top(), lessThan(0));
-    await tester.drag(find.byType(ListView), const Offset(0, 40));
+    // Moving back and forth a little changes nothing, in either direction.
+    for (final by in [50.0, -50.0, 50.0, -50.0]) {
+      await tester.drag(find.byType(ListView), Offset(0, by));
+      await tester.pumpAndSettle();
+      expect(top(), lessThan(0));
+    }
+    await tester.drag(find.byType(ListView), const Offset(0, 100));
     await tester.pumpAndSettle();
     expect(top(), shown);
+    for (final by in [-40.0, 40.0, -40.0, 40.0]) {
+      await tester.drag(find.byType(ListView), Offset(0, by));
+      await tester.pumpAndSettle();
+      expect(top(), shown);
+    }
   });
 
   testWidgets('the toolbar returns when a list gets short', (tester) async {
-    await openApp(tester, size: const Size(320, 322));
-    await tapText(tester, _webhooks);
-    await tapText(tester, 'Files 7');
+    await openApp(tester);
+    await tapText(tester, 'All open');
+    await tester.scrollUntilVisible(
+      find.textContaining('Rename every icon'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tapText(tester, 'Rename every icon');
+    await tapText(tester, 'Files');
+    setScreen(tester, size: const Size(320, 322));
+    await tester.pumpAndSettle();
     // The bars stay until the files reach the top.
     await tester.drag(find.byType(ListView), const Offset(0, -100));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Overview')).dy, greaterThan(0));
-    await tester.drag(find.byType(ListView), const Offset(0, -85));
+    await tester.drag(find.byType(ListView), const Offset(0, -110));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Overview')).dy, lessThan(0));
     await tester.tap(find.text('src'));

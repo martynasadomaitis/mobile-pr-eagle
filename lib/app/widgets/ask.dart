@@ -17,7 +17,7 @@ Future<bool?> ask(
     actions: [
       for (final (label, answer) in [(no, false), (yes, true)])
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: AppColors.link),
+          style: TextButton.styleFrom(foregroundColor: context.colors.link),
           onPressed: () => Navigator.pop(context, answer),
           child: Text(label),
         ),

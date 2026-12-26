@@ -45,7 +45,6 @@ class CodeMetrics {
   TextStyle get style => TextStyle(
     fontFamily: AppFonts.code,
     fontSize: fontSize,
-    color: CodeColors.text,
     fontFeatures: AppFonts.codeFeatures,
   );
 
@@ -60,13 +59,14 @@ class CodeMetrics {
       math.max(2, ((width - gutterWidth) / charWidth - 0.5).floor());
 }
 
-/// Laid-out text of the lines on screen and just around it.
+/// Laid-out text of the lines on screen and just around it, in its colours.
 class CodeLayoutCache {
-  CodeLayoutCache(this.metrics);
+  CodeLayoutCache(this.metrics, this.colors);
 
   static const _limit = 1000;
 
   final CodeMetrics metrics;
+  final CodeColors colors;
   final _texts = <(CodeLine, int, int), TextPainter>{};
   final _gutters = <String, TextPainter>{};
 
@@ -102,11 +102,11 @@ class CodeLayoutCache {
   }
 
   TextSpan _textSpan(CodeLine line, int from, int to) {
-    final style = metrics.style;
+    final style = metrics.style.copyWith(color: colors.app.ink);
     if (line.kind == LineKind.removed) {
       return TextSpan(
         text: line.display.substring(from, to),
-        style: style.copyWith(color: CodeColors.removedText),
+        style: style.copyWith(color: colors.removedText),
       );
     }
     final children = <TextSpan>[];
@@ -126,7 +126,7 @@ class CodeLayoutCache {
     for (final span in line.spans) {
       if (at >= to) break;
       add(line.toDisplay(span.start));
-      add(line.toDisplay(span.end), span.color);
+      add(line.toDisplay(span.end), colors.forScope(span.scope));
     }
     add(to);
     return TextSpan(style: style, children: children);
@@ -194,9 +194,10 @@ class CodeRowPainter extends CustomPainter {
 
   /// [color], or closer to yellow while the row is highlighted.
   Color _lit(Color color) =>
-      Color.lerp(color, AppColors.beak, 0.6 * (flash?.value ?? 0))!;
+      Color.lerp(color, AppColors.beak, _colors.flash * (flash?.value ?? 0))!;
 
   CodeMetrics get _metrics => cache.metrics;
+  CodeColors get _colors => cache.colors;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -212,7 +213,7 @@ class CodeRowPainter extends CustomPainter {
     if (columns.length > 1) {
       canvas.drawRect(
         Rect.fromLTWH(widths.first, 0, gap, height),
-        Paint()..color = AppColors.divider,
+        Paint()..color = _colors.app.divider,
       );
     }
     for (final (column, columnWidth) in widths.indexed) {
@@ -233,7 +234,7 @@ class CodeRowPainter extends CustomPainter {
     if (line == null) {
       canvas.drawRect(
         Offset.zero & size,
-        paint..color = _lit(AppColors.ground),
+        paint..color = _lit(_colors.app.ground),
       );
       return;
     }
@@ -242,9 +243,9 @@ class CodeRowPainter extends CustomPainter {
     final tint = tintChanges ? line.kind : LineKind.context;
 
     paint.color = _lit(switch (tint) {
-      LineKind.context => AppColors.surface,
-      LineKind.added => AppColors.addedGround,
-      LineKind.removed => AppColors.removedGround,
+      LineKind.context => _colors.app.surface,
+      LineKind.added => _colors.app.addedGround,
+      LineKind.removed => _colors.app.removedGround,
     });
     canvas.drawRect(Offset.zero & size, paint);
 
@@ -275,14 +276,14 @@ class CodeRowPainter extends CustomPainter {
 
       if (tint == LineKind.added) {
         for (final (:start, :end) in line.newParts) {
-          fill(start, end, _lit(CodeColors.newPart));
+          fill(start, end, _lit(_colors.newPart));
         }
       }
       if (range != null) {
         fill(
           range.start,
           range.end,
-          CodeColors.selection,
+          _colors.selection,
           continues: range.continues,
         );
       }
@@ -293,9 +294,9 @@ class CodeRowPainter extends CustomPainter {
     }
 
     paint.color = _lit(switch (tint) {
-      LineKind.context => CodeColors.gutter,
-      LineKind.added => CodeColors.addedGutter,
-      LineKind.removed => CodeColors.removedGutter,
+      LineKind.context => _colors.gutter,
+      LineKind.added => _colors.addedGutter,
+      LineKind.removed => _colors.removedGutter,
     });
     canvas.drawRect(
       Rect.fromLTWH(0, 0, metrics.numberWidth, size.height),
@@ -303,7 +304,7 @@ class CodeRowPainter extends CustomPainter {
     );
     if (line.kind != LineKind.context) {
       final added = line.kind == LineKind.added;
-      paint.color = added ? CodeColors.addedMark : CodeColors.removedMark;
+      paint.color = added ? _colors.addedMark : _colors.removedMark;
       canvas.drawRect(
         Rect.fromLTWH(0, 0, CodeMetrics.barWidth, size.height),
         paint,
@@ -311,7 +312,7 @@ class CodeRowPainter extends CustomPainter {
       if (tintChanges) {
         final sign = cache.gutter(
           added ? '+' : '−',
-          added ? AppColors.added : AppColors.removed,
+          added ? _colors.app.added : _colors.app.removed,
         );
         sign.paint(
           canvas,
@@ -322,14 +323,14 @@ class CodeRowPainter extends CustomPainter {
         );
       }
     }
-    paint.color = CodeColors.removedMark;
+    paint.color = _colors.removedMark;
     final removed = Rect.fromLTWH(0, 0, metrics.numberWidth, 2.5);
     if (line.removedAbove) canvas.drawRect(removed, paint);
     if (line.removedBelow) {
       canvas.drawRect(removed.translate(0, size.height - 3.5), paint);
     }
     if (line.number case final number?) {
-      final label = cache.gutter('$number', CodeColors.number);
+      final label = cache.gutter('$number', _colors.number);
       label.paint(
         canvas,
         Offset(

@@ -154,7 +154,7 @@ class _EditScreenState extends ConsumerState<EditScreen> {
           if (!didPop && !_isSaving) unawaited(_askToLeave());
         },
         child: ToolbarScreen(
-          backgroundColor: AppColors.surface,
+          backgroundColor: context.colors.surface,
           toolbar: Toolbar(
             title: 'Edit #${widget.id.number}',
             actions: [
@@ -166,9 +166,9 @@ class _EditScreenState extends ConsumerState<EditScreen> {
                       : null,
                   style: TextButton.styleFrom(
                     backgroundColor: AppColors.beak,
-                    foregroundColor: AppColors.ink,
-                    disabledBackgroundColor: AppColors.inkRaised,
-                    disabledForegroundColor: AppColors.onInkMuted,
+                    foregroundColor: AppColors.onBright,
+                    disabledBackgroundColor: context.colors.barRaised,
+                    disabledForegroundColor: AppColors.onBarMuted,
                     minimumSize: const Size(64, 32),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: RoundedRectangleBorder(
@@ -223,7 +223,7 @@ class _EditScreenState extends ConsumerState<EditScreen> {
             height: 1.3,
             fontWeight: FontWeight.w600,
           ),
-          decoration: textBox(),
+          decoration: textBox(context),
         ),
       ),
       const SizedBox(height: 14),
@@ -237,7 +237,7 @@ class _EditScreenState extends ConsumerState<EditScreen> {
           maxLines: null,
           textCapitalization: TextCapitalization.sentences,
           style: const TextStyle(fontSize: 16, height: 1.45),
-          decoration: textBox(),
+          decoration: textBox(context),
         ),
       ),
     ],

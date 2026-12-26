@@ -3,15 +3,16 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 
 /// The look of every field for longer text.
-InputDecoration textBox({String? hint}) => InputDecoration(
-  isDense: true,
-  hintText: hint,
-  hintMaxLines: 1,
-  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-  enabledBorder: _border(AppColors.outline),
-  disabledBorder: _border(AppColors.divider),
-  focusedBorder: _border(AppColors.ink),
-);
+InputDecoration textBox(BuildContext context, {String? hint}) =>
+    InputDecoration(
+      isDense: true,
+      hintText: hint,
+      hintMaxLines: 1,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      enabledBorder: _border(context.colors.outline),
+      disabledBorder: _border(context.colors.divider),
+      focusedBorder: _border(context.colors.ink),
+    );
 
 /// A field with its name above it, which a screen reader reads as one.
 class LabeledField extends StatelessWidget {
@@ -51,7 +52,7 @@ class LabeledField extends StatelessWidget {
                 note,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, color: AppColors.mutedInk),
+                style: TextStyle(fontSize: 13, color: context.colors.mutedInk),
               ),
             ),
         ],

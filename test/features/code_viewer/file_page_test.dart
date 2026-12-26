@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/core/diff.dart';
 import 'package:pr_eagle/core/models.dart';
-import 'package:pr_eagle/features/code_viewer/code_colors.dart';
 import 'package:pr_eagle/features/code_viewer/code_document.dart';
 import 'package:pr_eagle/features/code_viewer/file_page.dart';
 
@@ -169,9 +168,8 @@ void main() {
     final tokens = [
       for (var i = 1; i <= 100; i++) [(start: 0, end: i % 5, scope: 'string')],
     ];
-    final color = CodeColors.forScope('string');
     final page = sideBySidePage(diff, content: content, tokens: tokens);
-    expect(page.lines[1]!.spans.single.color, color);
+    expect(page.lines[1]!.spans.single.scope, 'string');
     expect(page.oldLines![1]!.spans, isEmpty);
     // Unchanged lines have the same text on both sides.
     expect(page.oldLines![4]!.spans.single.end, 49 % 5);

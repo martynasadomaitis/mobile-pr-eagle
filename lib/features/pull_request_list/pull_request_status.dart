@@ -12,33 +12,34 @@ StatusLabel pullRequestStatus(
   PullRequest pullRequest,
   List<BuildResult>? builds, {
   required MergeChecks? Function() mergeChecks,
+  required AppColors colors,
 }) {
   bool anyBuild(BuildState state) =>
       builds?.any((b) => b.state == state) == true;
   if (anyBuild(BuildState.failed)) {
-    return (text: 'Build failed', color: AppColors.removed);
+    return (text: 'Build failed', color: colors.removed);
   }
 
   if (pullRequest.isDraft) {
-    return (text: 'Draft', color: AppColors.mutedInk);
+    return (text: 'Draft', color: colors.mutedInk);
   }
   final mine = pullRequest.reviewers
       .where((reviewer) => reviewer.person.isMe)
       .firstOrNull
       ?.state;
   if (mine == ReviewState.notReviewed) {
-    return (text: 'Needs your review', color: AppColors.attention);
+    return (text: 'Needs your review', color: colors.attention);
   }
   if (mine == ReviewState.changesRequested) {
-    return (text: 'You requested changes', color: AppColors.removed);
+    return (text: 'You requested changes', color: colors.removed);
   }
   if (pullRequest.reviewers.any(
     (r) => r.state == ReviewState.changesRequested,
   )) {
-    return (text: 'Changes requested', color: AppColors.removed);
+    return (text: 'Changes requested', color: colors.removed);
   }
   if (mine == ReviewState.approved) {
-    return (text: 'You approved', color: AppColors.added);
+    return (text: 'You approved', color: colors.added);
   }
 
   final approvals = pullRequest.approvals;
@@ -50,28 +51,28 @@ StatusLabel pullRequestStatus(
       text: needed == null
           ? 'Waiting for approval'
           : 'Waiting for $missing approval${missing == 1 ? '' : 's'}',
-      color: AppColors.mutedInk,
+      color: colors.mutedInk,
     );
   }
   if (anyBuild(BuildState.running)) {
-    return (text: 'Build running', color: AppColors.mutedInk);
+    return (text: 'Build running', color: colors.mutedInk);
   }
   if (anyBuild(BuildState.stopped)) {
-    return (text: 'Build stopped', color: AppColors.attention);
+    return (text: 'Build stopped', color: colors.attention);
   }
   // Without the builds and the number of approvals, it may not be ready.
   if (builds != null && needed != null) {
     switch (checks?.hasConflicts) {
       case false when checks!.isBlocked:
-        return (text: 'Merge blocked', color: AppColors.attention);
+        return (text: 'Merge blocked', color: colors.attention);
       case false:
-        return (text: 'Ready to merge', color: AppColors.added);
+        return (text: 'Ready to merge', color: colors.added);
       case true:
-        return (text: 'Merge conflicts', color: AppColors.removed);
+        return (text: 'Merge conflicts', color: colors.removed);
       case null:
     }
   }
   return approvals > 0
-      ? (text: 'Approved', color: AppColors.added)
-      : (text: 'Open', color: AppColors.mutedInk);
+      ? (text: 'Approved', color: colors.added)
+      : (text: 'Open', color: colors.mutedInk);
 }

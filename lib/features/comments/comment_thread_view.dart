@@ -136,7 +136,8 @@ class _CommentView extends ConsumerWidget {
   final ValueChanged<CommentTarget> onTarget;
   final List<Widget> actions;
 
-  static const _muted = TextStyle(fontSize: 13, color: AppColors.mutedInk);
+  static TextStyle _muted(BuildContext context) =>
+      TextStyle(fontSize: 13, color: context.colors.mutedInk);
 
   /// Below the name rather than below the picture.
   static const _textPadding = EdgeInsets.fromLTRB(27, 0, 7, 4);
@@ -155,20 +156,20 @@ class _CommentView extends ConsumerWidget {
           children: [
             Expanded(
               child: comment.isDeleted
-                  ? const Text('This comment was deleted.', style: _muted)
-                  : _nameAndAge(),
+                  ? Text('This comment was deleted.', style: _muted(context))
+                  : _nameAndAge(context),
             ),
             if (isMine && pending == null && !isEditing) ...[
               _IconAction(
                 Icons.edit_outlined,
                 tooltip: 'Edit your comment',
-                color: AppColors.link,
+                color: context.colors.link,
                 onPressed: edit,
               ),
               _IconAction(
                 Icons.delete_outline,
                 tooltip: 'Delete your comment',
-                color: AppColors.removed,
+                color: context.colors.removed,
                 onPressed: () =>
                     unawaited(_deleteWithUndo(context, ref, id, comment)),
               ),
@@ -189,7 +190,9 @@ class _CommentView extends ConsumerWidget {
               children: [
                 Text(
                   errorMessage(error),
-                  style: _muted.copyWith(color: AppColors.removed),
+                  style: _muted(
+                    context,
+                  ).copyWith(color: context.colors.removed),
                 ),
                 if (!isEditing)
                   Transform.translate(
@@ -206,7 +209,7 @@ class _CommentView extends ConsumerWidget {
                         SmallButton('Edit', onPressed: edit),
                         SmallButton(
                           'Discard',
-                          color: AppColors.removed,
+                          color: context.colors.removed,
                           onPressed: () => ref
                               .read(pendingCommentsProvider(id).notifier)
                               .discard(comment.id),
@@ -221,7 +224,7 @@ class _CommentView extends ConsumerWidget {
     );
   }
 
-  Widget _nameAndAge() {
+  Widget _nameAndAge(BuildContext context) {
     final (:comment, :pending) = shown;
     final author = comment.author;
     final status = switch (pending) {
@@ -241,15 +244,15 @@ class _CommentView extends ConsumerWidget {
               children: [
                 TextSpan(
                   text: author.isMe ? 'You' : author.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.colors.ink,
                   ),
                 ),
                 TextSpan(text: '  $status'),
               ],
             ),
-            style: _muted,
+            style: _muted(context),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -265,20 +268,22 @@ class SmallButton extends StatelessWidget {
     this.label, {
     super.key,
     required this.onPressed,
-    this.color = AppColors.link,
+    this.color,
   });
 
   static const sidePadding = 7.0;
 
   final String label;
   final VoidCallback? onPressed;
-  final Color color;
+
+  /// Without one, it looks like a link.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => TextButton(
     onPressed: onPressed,
     style: TextButton.styleFrom(
-      foregroundColor: color,
+      foregroundColor: color ?? context.colors.link,
       minimumSize: const Size(0, 30),
       padding: const EdgeInsets.symmetric(horizontal: sidePadding),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,

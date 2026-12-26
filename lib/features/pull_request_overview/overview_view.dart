@@ -60,9 +60,12 @@ class OverviewView extends ConsumerWidget {
               Branches(pullRequest),
               _Opened(pullRequest),
               if (description.isEmpty)
-                const Text(
+                Text(
                   'No description.',
-                  style: TextStyle(fontSize: 16, color: AppColors.mutedInk),
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: context.colors.mutedInk,
+                  ),
                 )
               else
                 MarkdownText(description),
@@ -84,7 +87,7 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    color: AppColors.surface,
+    color: context.colors.surface,
     margin: const EdgeInsets.only(bottom: 10),
     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
     child: Column(
@@ -106,25 +109,25 @@ class _Opened extends StatelessWidget {
     final state = switch (pullRequest.state) {
       PullRequestState.open when pullRequest.isDraft => (
         'Draft',
-        AppColors.attention,
+        context.colors.attention,
       ),
       PullRequestState.open => null,
-      PullRequestState.merged => ('Merged', AppColors.added),
-      PullRequestState.declined => ('Declined', AppColors.removed),
+      PullRequestState.merged => ('Merged', context.colors.added),
+      PullRequestState.declined => ('Declined', context.colors.removed),
     };
     return Text.rich(
       TextSpan(
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 14,
           height: 1.4,
-          color: AppColors.mutedInk,
+          color: context.colors.mutedInk,
         ),
         children: [
           TextSpan(
             text: author.isMe ? 'You' : author.name,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: context.colors.ink,
             ),
           ),
           TextSpan(
@@ -169,25 +172,29 @@ class _Reviewers extends ConsumerWidget {
             needed > 0
                 ? '$approvals of $needed approval$plural'
                 : '$approvals approval$plural',
-            style: const TextStyle(fontSize: 14, color: AppColors.mutedInk),
+            style: TextStyle(fontSize: 14, color: context.colors.mutedInk),
           ),
         ),
         if (pullRequest.reviewers.isEmpty)
-          const Text(
+          Text(
             'Nobody has reviewed this.',
-            style: TextStyle(fontSize: 15, color: AppColors.mutedInk),
+            style: TextStyle(fontSize: 15, color: context.colors.mutedInk),
           ),
-        for (final reviewer in pullRequest.reviewers) _reviewer(reviewer),
+        for (final reviewer in pullRequest.reviewers)
+          _reviewer(context, reviewer),
       ],
     );
   }
 
-  Widget _reviewer(Reviewer reviewer) {
+  Widget _reviewer(BuildContext context, Reviewer reviewer) {
     final person = reviewer.person;
     final (status, color) = switch (reviewer.state) {
-      ReviewState.notReviewed => ('Not reviewed', AppColors.attention),
-      ReviewState.approved => ('Approved', AppColors.added),
-      ReviewState.changesRequested => ('Requested changes', AppColors.removed),
+      ReviewState.notReviewed => ('Not reviewed', context.colors.attention),
+      ReviewState.approved => ('Approved', context.colors.added),
+      ReviewState.changesRequested => (
+        'Requested changes',
+        context.colors.removed,
+      ),
     };
     return Row(
       spacing: 12,
@@ -235,12 +242,12 @@ class _Checks extends ConsumerWidget {
       children: [
         if (builds.current case final results? when results.isNotEmpty)
           for (final build in results)
-            _CheckRow(build.name, status: _buildStatus(build.state))
+            _CheckRow(build.name, status: _buildStatus(context, build.state))
         else
           _CheckRow(
             'Builds',
             status: builds.hasValue
-                ? const _Status('None', AppColors.mutedInk)
+                ? _Status('None', context.colors.mutedInk)
                 : null,
             failed: builds.hasFailed,
             onRetry: () => ref.invalidate(buildsOfThis),
@@ -248,40 +255,41 @@ class _Checks extends ConsumerWidget {
         // Nobody checks this any more once it is merged or declined.
         if (pullRequest.state == PullRequestState.open) ...[
           const Divider(height: 1),
-          _conflicts(ref),
+          _conflicts(context, ref),
         ],
       ],
     );
   }
 
-  Widget _conflicts(WidgetRef ref) {
+  Widget _conflicts(BuildContext context, WidgetRef ref) {
     final provider = mergeChecksProvider(pullRequest.id);
     final checks = ref.watch(provider);
     return _CheckRow(
       'Merge conflicts',
       status: switch (checks.value) {
         null => null,
-        MergeChecks(hasConflicts: true) => const _Status(
+        MergeChecks(hasConflicts: true) => _Status(
           'Yes',
-          AppColors.removed,
+          context.colors.removed,
         ),
-        MergeChecks(hasConflicts: false) => const _Status(
+        MergeChecks(hasConflicts: false) => _Status(
           'None',
-          AppColors.added,
+          context.colors.added,
         ),
-        _ => const _Status('Unknown', AppColors.mutedInk),
+        _ => _Status('Unknown', context.colors.mutedInk),
       },
       failed: checks.hasFailed,
       onRetry: () => ref.invalidate(provider),
     );
   }
 
-  Widget _buildStatus(BuildState state) => switch (state) {
-    BuildState.running => const _Status('Running', AppColors.attention),
-    BuildState.passed => const _Status('Passed', AppColors.added),
-    BuildState.failed => const _Status('Failed', AppColors.removed),
-    BuildState.stopped => const _Status('Stopped', AppColors.mutedInk),
-  };
+  Widget _buildStatus(BuildContext context, BuildState state) =>
+      switch (state) {
+        BuildState.running => _Status('Running', context.colors.attention),
+        BuildState.passed => _Status('Passed', context.colors.added),
+        BuildState.failed => _Status('Failed', context.colors.removed),
+        BuildState.stopped => _Status('Stopped', context.colors.mutedInk),
+      };
 }
 
 class _CheckRow extends StatelessWidget {
@@ -308,13 +316,13 @@ class _CheckRow extends StatelessWidget {
       switch (status) {
         _ when failed => TextButton(
           onPressed: onRetry,
-          style: TextButton.styleFrom(foregroundColor: AppColors.link),
+          style: TextButton.styleFrom(foregroundColor: context.colors.link),
           child: const Text('Could not load. Try again'),
         ),
         final status? => status,
-        null => const Text(
+        null => Text(
           'Loading',
-          style: TextStyle(fontSize: 14, color: AppColors.mutedInk),
+          style: TextStyle(fontSize: 14, color: context.colors.mutedInk),
         ),
       },
     ),

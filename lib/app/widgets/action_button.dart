@@ -28,17 +28,17 @@ class ActionButton extends StatelessWidget {
     final foreground = !isFilled
         ? color
         : color == AppColors.beak
-        ? AppColors.ink
-        : AppColors.surface;
+        ? AppColors.onBright
+        : context.colors.surface;
     return TextButton(
       onPressed: isBusy ? null : onPressed,
       style: TextButton.styleFrom(
         foregroundColor: foreground,
-        disabledForegroundColor: isBusy ? foreground : AppColors.mutedInk,
+        disabledForegroundColor: isBusy ? foreground : context.colors.mutedInk,
         backgroundColor: isFilled ? color : null,
         disabledBackgroundColor: isBusy
             ? (isFilled ? color : null)
-            : AppColors.divider,
+            : context.colors.divider,
         side: isFilled ? null : BorderSide(color: color, width: 1.5),
         minimumSize: const Size(0, 44),
         padding: const EdgeInsets.symmetric(horizontal: 8),

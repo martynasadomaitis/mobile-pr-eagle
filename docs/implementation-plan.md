@@ -35,6 +35,7 @@ Until a feature is built, its Implementation section starts with "Planned". The 
 | [comments](features/comments/comments.md) | View, add, edit, delete and reply |
 | [review-actions](features/review-actions/review-actions.md) | Approve, decline, merge |
 | [edit-pull-request](features/edit-pull-request/edit-pull-request.md) | Edit title and description |
+| [settings](features/settings/settings.md) | Light and dark theme |
 | [demo-provider](features/demo-provider/demo-provider.md) | Made-up pull requests for testing |
 
 ## Architecture
@@ -96,13 +97,14 @@ Each step ends with something you can run.
 
 ## Differences from the design
 
-- **Screens not in the design:** sign-in, repository choice and account, plus empty, loading and error states. They were built in the same style.
+- **Dark theme:** the design is light only. The dark colours were chosen later.
+- **Screens not in the design:** sign-in, repository choice, account and settings, plus empty, loading and error states. They were built in the same style.
 - **Decline reason:** Bitbucket documents no reason field for declining. The app posts the reason as a comment, then declines.
 - **Merge strategies:** the design shows three, but Bitbucket has six. The app shows only the ones the destination branch allows.
 
 ## Not planned yet
 
-Other Git providers, OAuth sign-in, notifications, a dark theme, creating pull requests, tasks, and requesting changes. The app still shows when another reviewer has requested changes.
+Other Git providers, OAuth sign-in, notifications, creating pull requests, tasks, and requesting changes. The app still shows when another reviewer has requested changes.
 
 ## Bitbucket references
 

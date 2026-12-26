@@ -20,7 +20,7 @@ class _EaglePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 24);
-    final paint = Paint()..color = AppColors.surface;
+    final paint = Paint()..color = AppColors.onBar;
     canvas.drawPath(
       Path()
         ..moveTo(3, 13)
@@ -44,7 +44,7 @@ class _EaglePainter extends CustomPainter {
     canvas.drawCircle(
       const Offset(12.5, 8.5),
       1.2,
-      paint..color = AppColors.ink,
+      paint..color = AppColors.onBright,
     );
   }
 

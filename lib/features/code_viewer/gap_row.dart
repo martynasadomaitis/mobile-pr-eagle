@@ -33,18 +33,19 @@ class GapRow extends StatelessWidget implements PreferredSizeWidget {
     return SizedBox(
       height: preferredSize.height,
       child: Material(
-        color: AppColors.ground,
+        color: context.colors.ground,
         child: Row(
           children: [
             if (hasSteps && !gap.isFirst)
               _step(
+                context,
                 Icons.keyboard_arrow_down,
                 'Show $step more lines below the code above',
                 (top: shown.top + step, bottom: shown.bottom),
               ),
             Expanded(
               child: TextButton(
-                style: _style,
+                style: _style(context),
                 onPressed: () =>
                     onShow((top: isOpen ? 0 : gap.count, bottom: 0)),
                 child: Text(
@@ -56,6 +57,7 @@ class GapRow extends StatelessWidget implements PreferredSizeWidget {
             ),
             if (hasSteps && !gap.isLast)
               _step(
+                context,
                 Icons.keyboard_arrow_up,
                 'Show $step more lines above the code below',
                 (top: shown.top, bottom: shown.bottom + step),
@@ -66,8 +68,8 @@ class GapRow extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
-  static final _style = TextButton.styleFrom(
-    foregroundColor: AppColors.link,
+  static ButtonStyle _style(BuildContext context) => TextButton.styleFrom(
+    foregroundColor: context.colors.link,
     minimumSize: const Size(0, 40),
     padding: const EdgeInsets.symmetric(horizontal: 12),
     shape: const RoundedRectangleBorder(),
@@ -79,10 +81,15 @@ class GapRow extends StatelessWidget implements PreferredSizeWidget {
     ),
   );
 
-  Widget _step(IconData icon, String tooltip, Shown shown) => Tooltip(
+  Widget _step(
+    BuildContext context,
+    IconData icon,
+    String tooltip,
+    Shown shown,
+  ) => Tooltip(
     message: tooltip,
     child: TextButton.icon(
-      style: _style,
+      style: _style(context),
       onPressed: () => onShow(shown),
       icon: Icon(icon, size: 18),
       label: const Text('$step', semanticsLabel: ''),
@@ -103,7 +110,7 @@ class FileEndNote extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) => Container(
     height: preferredSize.height,
-    color: AppColors.ground,
+    color: context.colors.ground,
     alignment: Alignment.centerLeft,
     padding: const EdgeInsets.symmetric(horizontal: 12),
     child: Text(
@@ -115,7 +122,7 @@ class FileEndNote extends StatelessWidget implements PreferredSizeWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4),
-      style: const TextStyle(fontSize: 12, color: AppColors.mutedInk),
+      style: TextStyle(fontSize: 12, color: context.colors.mutedInk),
     ),
   );
 }

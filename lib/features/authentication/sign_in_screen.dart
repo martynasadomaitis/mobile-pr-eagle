@@ -101,7 +101,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       sessionProvider.select((session) => session.account != null),
     );
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
@@ -133,14 +133,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (hasExpired) ...[
-                    const Text(
+                    Text(
                       'Your API token has expired or was revoked. Sign in '
                       'with a new one to continue.',
                       style: TextStyle(
                         fontSize: 15,
                         height: 1.4,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.attention,
+                        color: context.colors.attention,
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -152,7 +152,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     const SizedBox(height: 16),
                     TextButton(
                       style: TextButton.styleFrom(
-                        foregroundColor: AppColors.mutedInk,
+                        foregroundColor: context.colors.mutedInk,
                       ),
                       onPressed: ref.read(sessionProvider.notifier).useDemo,
                       child: const Text('Use demo data'),
@@ -183,7 +183,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               autocorrect: false,
               autofillHints: const [AutofillHints.email],
               style: const TextStyle(fontSize: 16),
-              decoration: textBox(),
+              decoration: textBox(context),
             ),
           ),
           LabeledField(
@@ -196,7 +196,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               autofillHints: const [AutofillHints.password],
               onSubmitted: (_) => _isFilled ? unawaited(_signIn()) : null,
               style: const TextStyle(fontSize: 16),
-              decoration: textBox(),
+              decoration: textBox(context),
             ),
           ),
         ],
@@ -216,10 +216,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       ),
     ),
     const SizedBox(height: 10),
-    const Text(
+    Text(
       'The token is kept encrypted on this phone and is sent only to '
       'Bitbucket.',
-      style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.mutedInk),
+      style: TextStyle(
+        fontSize: 13,
+        height: 1.4,
+        color: context.colors.mutedInk,
+      ),
     ),
   ];
 
@@ -258,7 +262,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               ),
               Text(
                 reason,
-                style: const TextStyle(fontSize: 13, color: AppColors.mutedInk),
+                style: TextStyle(fontSize: 13, color: context.colors.mutedInk),
               ),
             ],
           ),
@@ -267,7 +271,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       ActionButton(
         'Open Atlassian API tokens',
         isFilled: false,
-        color: AppColors.link,
+        color: context.colors.link,
         onPressed: _openTokenPage,
       ),
     ];

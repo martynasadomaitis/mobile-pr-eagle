@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
 import 'features/reviewed_files/reviewed_files.dart';
+import 'features/settings/theme_setting.dart';
 import 'git_providers/account.dart';
 import 'git_providers/providers.dart';
 import 'git_providers/session.dart';
@@ -15,12 +16,19 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(_fontLicenses);
   unawaited(ReviewedFiles.deleteOld());
-  // Takes a moment, so the app does not show the sign-in screen first.
-  final account = await const AccountStorage().read();
+  // Takes a moment, so the app does not show the sign-in screen or another
+  // theme first.
+  final (account, theme) = await (
+    const AccountStorage().read(),
+    ThemeSetting.read(),
+  ).wait;
   runApp(
     ProviderScope(
       retry: neverRetry,
-      overrides: [storedAccountProvider.overrideWithValue(account)],
+      overrides: [
+        storedAccountProvider.overrideWithValue(account),
+        storedThemeProvider.overrideWithValue(theme),
+      ],
       child: const PrEagleApp(),
     ),
   );

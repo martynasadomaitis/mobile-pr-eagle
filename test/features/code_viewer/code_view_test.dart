@@ -178,10 +178,10 @@ void main() {
     }
 
     // The tab takes four columns, so the 5 is in the ninth.
-    expect(colorAt(at(8)), CodeColors.newPart);
-    expect(colorAt(at(7)), AppColors.addedGround);
-    expect(colorAt(at(9)), AppColors.addedGround);
-    expect(colorAt(at(8, line: 1)), AppColors.surface);
+    expect(colorAt(at(8)), CodeColors.light.newPart);
+    expect(colorAt(at(7)), AppColors.light.addedGround);
+    expect(colorAt(at(9)), AppColors.light.addedGround);
+    expect(colorAt(at(8, line: 1)), AppColors.light.surface);
   });
 
   testWidgets('a long press selects a word and offers to copy it', (
@@ -513,7 +513,7 @@ void main() {
       paints..something((method, arguments) {
         if (method != #drawRect) return false;
         final paint = arguments[1] as Paint;
-        if (paint.color.toARGB32() != CodeColors.selection.toARGB32()) {
+        if (paint.color.toARGB32() != CodeColors.light.selection.toARGB32()) {
           return false;
         }
         width = (arguments[0] as Rect).width;
@@ -700,7 +700,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(toolbarTop(tester), lessThan(0));
 
-      await tester.drag(code, const Offset(0, 60));
+      // A finger that moves back and forth a little changes nothing.
+      for (final by in [60.0, -60.0, 60.0, -60.0]) {
+        await tester.drag(code, Offset(0, by));
+        await tester.pumpAndSettle();
+        expect(toolbarTop(tester), lessThan(0));
+      }
+      await tester.drag(code, const Offset(0, 120));
       await tester.pumpAndSettle();
       expect(toolbarTop(tester), shown);
 
@@ -1948,16 +1954,16 @@ void main() {
     expect(
       paintedLine(0),
       paints
-        ..rect(color: AppColors.removedGround)
-        ..rect(color: CodeColors.removedGutter)
-        ..rect(color: CodeColors.removedMark),
+        ..rect(color: AppColors.light.removedGround)
+        ..rect(color: CodeColors.light.removedGutter)
+        ..rect(color: CodeColors.light.removedMark),
     );
     expect(
       paintedLine(1),
       paints
-        ..rect(color: AppColors.addedGround)
-        ..rect(color: CodeColors.addedGutter)
-        ..rect(color: CodeColors.addedMark),
+        ..rect(color: AppColors.light.addedGround)
+        ..rect(color: CodeColors.light.addedGutter)
+        ..rect(color: CodeColors.light.addedMark),
     );
   });
 
@@ -1982,9 +1988,9 @@ void main() {
         matching: find.byType(CustomPaint),
       ),
       paints
-        ..rect(color: CodeColors.track)
-        ..rect(color: CodeColors.removedMark)
-        ..rect(color: CodeColors.addedMark)
+        ..rect(color: CodeColors.light.track)
+        ..rect(color: CodeColors.light.removedMark)
+        ..rect(color: CodeColors.light.addedMark)
         ..rrect(),
     );
   });

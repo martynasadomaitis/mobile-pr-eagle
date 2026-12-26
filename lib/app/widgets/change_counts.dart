@@ -16,11 +16,11 @@ class ChangeCounts extends StatelessWidget {
       children: [
         TextSpan(
           text: '+${lines.added}',
-          style: const TextStyle(color: AppColors.added),
+          style: TextStyle(color: context.colors.added),
         ),
         TextSpan(
           text: ' −${lines.removed}',
-          style: const TextStyle(color: AppColors.removed),
+          style: TextStyle(color: context.colors.removed),
         ),
       ],
     ),
@@ -41,15 +41,15 @@ class CommentCount extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(
+        Icon(
           Icons.chat_bubble_outline,
           size: 14,
-          color: AppColors.mutedInk,
+          color: context.colors.mutedInk,
         ),
         const SizedBox(width: 4),
         Text(
           '$count',
-          style: const TextStyle(fontSize: 13, color: AppColors.mutedInk),
+          style: TextStyle(fontSize: 13, color: context.colors.mutedInk),
         ),
       ],
     ),

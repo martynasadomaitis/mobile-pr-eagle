@@ -143,7 +143,7 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
     final hasFileBar = file != null && !isWide && _target == null;
 
     return ToolbarScreen(
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       // Writing on a phone held sideways needs the room.
       toolbar:
           MediaQuery.viewInsetsOf(context).bottom > 0 &&
@@ -253,7 +253,7 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
           const _AllLinesButton(),
         if (isWide) ...[
           ?layoutTabs,
-          ..._fileButtons(files, index, _open, color: AppColors.surface),
+          ..._fileButtons(files, index, _open, color: AppColors.onBar),
           reviewedButton,
         ],
       ],
@@ -314,11 +314,11 @@ class _FileBar extends StatelessWidget {
       files,
       index,
       onOpen,
-      color: AppColors.ink,
+      color: context.colors.ink,
     );
     return Material(
-      color: AppColors.surface,
-      shape: const Border(top: BorderSide(color: AppColors.divider)),
+      color: context.colors.surface,
+      shape: Border(top: BorderSide(color: context.colors.divider)),
       child: SizedBox(
         height: height,
         child: Row(
@@ -327,7 +327,9 @@ class _FileBar extends StatelessWidget {
             previous,
             Expanded(
               child: TextButton(
-                style: TextButton.styleFrom(foregroundColor: AppColors.link),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.colors.link,
+                ),
                 onPressed: () => Navigator.maybePop(context),
                 child: Text(
                   'File ${index + 1} of ${files.length}',
@@ -365,12 +367,12 @@ class _Subtitle extends StatelessWidget {
             TextSpan(
               text: '+$added',
               semanticsLabel: '$added lines added,',
-              style: code.copyWith(color: AppColors.addedOnInk),
+              style: code.copyWith(color: AppColors.addedOnBar),
             ),
             TextSpan(
               text: ' −$removed  ',
               semanticsLabel: ' $removed removed ',
-              style: code.copyWith(color: AppColors.removedOnInk),
+              style: code.copyWith(color: AppColors.removedOnBar),
             ),
           ],
           TextSpan(text: folder),
@@ -390,7 +392,7 @@ class _AllLinesButton extends ConsumerWidget {
     return ToolbarButton(
       icon: showsAll ? Icons.unfold_less : Icons.unfold_more,
       tooltip: showsAll ? 'Hide unchanged lines' : 'Show all unchanged lines',
-      color: showsAll ? AppColors.beak : AppColors.surface,
+      color: showsAll ? AppColors.beak : AppColors.onBar,
       onPressed: () =>
           ref.read(showsAllLinesProvider.notifier).choose(!showsAll),
     );
@@ -423,7 +425,7 @@ class _ReviewedButton extends ConsumerWidget {
         icon: icon,
         tooltip: isReviewed ? 'Reviewed' : 'Mark reviewed',
         onPressed: onPressed,
-        color: isReviewed ? AppColors.addedOnInk : AppColors.surface,
+        color: isReviewed ? AppColors.addedOnBar : AppColors.onBar,
       );
     }
     return OutlinedButton.icon(
@@ -431,11 +433,11 @@ class _ReviewedButton extends ConsumerWidget {
       icon: Icon(icon, size: 18),
       label: Text(isReviewed ? 'Reviewed' : 'Mark reviewed'),
       style: OutlinedButton.styleFrom(
-        foregroundColor: isReviewed ? AppColors.ink : AppColors.surface,
-        disabledForegroundColor: AppColors.onInkMuted,
-        backgroundColor: isReviewed ? AppColors.addedOnInk : null,
+        foregroundColor: isReviewed ? AppColors.onBright : AppColors.onBar,
+        disabledForegroundColor: AppColors.onBarMuted,
+        backgroundColor: isReviewed ? AppColors.addedOnBar : null,
         side: BorderSide(
-          color: isReviewed ? AppColors.addedOnInk : AppColors.outline,
+          color: isReviewed ? AppColors.addedOnBar : context.colors.outline,
         ),
         // The same for both labels.
         fixedSize: const Size.fromHeight(32),

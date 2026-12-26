@@ -140,6 +140,7 @@ class _CommentComposerState extends ConsumerState<CommentComposer> {
                   textCapitalization: TextCapitalization.sentences,
                   style: const TextStyle(fontSize: 16, height: 1.3),
                   decoration: textBox(
+                    context,
                     hint: isCompact ? _label : 'Write a comment',
                   ),
                 ),

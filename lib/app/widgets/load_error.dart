@@ -20,7 +20,7 @@ class LoadError extends StatelessWidget {
       padding: const EdgeInsets.all(24),
       child: Column(
         children: [
-          const Icon(Icons.cloud_off, size: 36, color: AppColors.mutedInk),
+          Icon(Icons.cloud_off, size: 36, color: context.colors.mutedInk),
           const SizedBox(height: 12),
           Text(
             errorMessage(error),
@@ -47,7 +47,7 @@ class ErrorText extends StatelessWidget {
     liveRegion: true,
     child: Text(
       errorMessage(error),
-      style: const TextStyle(fontSize: 14, color: AppColors.removed),
+      style: TextStyle(fontSize: 14, color: context.colors.removed),
     ),
   );
 }

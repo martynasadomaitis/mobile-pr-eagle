@@ -19,8 +19,8 @@ class MarkdownText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = isSmall
-        ? const TextStyle(fontSize: 14, height: 19 / 14, color: AppColors.ink)
-        : const TextStyle(fontSize: 16, height: 1.5, color: AppColors.ink);
+        ? TextStyle(fontSize: 14, height: 19 / 14, color: context.colors.ink)
+        : TextStyle(fontSize: 16, height: 1.5, color: context.colors.ink);
     TextStyle heading(double size) =>
         text.copyWith(fontSize: size, height: 1.3, fontWeight: FontWeight.w700);
     return MarkdownBody(
@@ -37,7 +37,7 @@ class MarkdownText extends StatelessWidget {
       // is shown.
       imageBuilder: (_, _, alt) => Text(
         alt == null || alt.isEmpty ? '[image]' : '[image: $alt]',
-        style: text.copyWith(color: AppColors.mutedInk),
+        style: text.copyWith(color: context.colors.mutedInk),
       ),
       styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
         p: text,
@@ -49,7 +49,7 @@ class MarkdownText extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
         tableBody: text.copyWith(fontSize: isSmall ? 13 : 14),
-        tableBorder: TableBorder.all(color: AppColors.divider),
+        tableBorder: TableBorder.all(color: context.colors.divider),
         tableCellsPadding: const EdgeInsets.symmetric(
           horizontal: 10,
           vertical: 6,
@@ -59,25 +59,27 @@ class MarkdownText extends StatelessWidget {
         h1: heading(isSmall ? 17 : 21),
         h2: heading(isSmall ? 16 : 18),
         h3: heading(isSmall ? 15 : 16),
-        a: const TextStyle(
-          color: AppColors.link,
+        a: TextStyle(
+          color: context.colors.link,
           decoration: TextDecoration.underline,
         ),
         code: TextStyle(
           fontFamily: AppFonts.code,
           fontFeatures: AppFonts.codeFeatures,
           fontSize: isSmall ? 12 : 13,
-          color: AppColors.ink,
-          backgroundColor: AppColors.ground,
+          color: context.colors.ink,
+          backgroundColor: context.colors.ground,
         ),
         codeblockPadding: EdgeInsets.all(isSmall ? 6 : 10),
-        codeblockDecoration: const BoxDecoration(
-          color: AppColors.ground,
-          borderRadius: BorderRadius.all(Radius.circular(8)),
+        codeblockDecoration: BoxDecoration(
+          color: context.colors.ground,
+          borderRadius: const BorderRadius.all(Radius.circular(8)),
         ),
         blockquotePadding: const EdgeInsets.fromLTRB(12, 2, 0, 2),
-        blockquoteDecoration: const BoxDecoration(
-          border: Border(left: BorderSide(color: AppColors.outline, width: 3)),
+        blockquoteDecoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(color: context.colors.outline, width: 3),
+          ),
         ),
         blockSpacing: isSmall ? 5 : 8,
       ),

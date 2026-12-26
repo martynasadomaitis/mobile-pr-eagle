@@ -69,7 +69,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     // Others may have been deleted, or belong to another workspace.
     final chosen = repositories.where(_chosen.contains).toList();
     return ToolbarScreen(
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       toolbar: Toolbar(
         title: 'Repositories to follow',
         actions: [
@@ -168,7 +168,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
       textInputAction: TextInputAction.search,
       autocorrect: false,
       style: const TextStyle(fontSize: 16),
-      decoration: textBox(hint: 'Find a repository').copyWith(
+      decoration: textBox(context, hint: 'Find a repository').copyWith(
         prefixIcon: const Icon(Icons.search, size: 18),
         prefixIconConstraints: const BoxConstraints(minWidth: 36),
       ),
@@ -209,8 +209,8 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
           horizontalTitleGap: 4,
           minTileHeight: 40,
           visualDensity: VisualDensity.compact,
-          activeColor: AppColors.ink,
-          checkColor: AppColors.surface,
+          activeColor: context.colors.ink,
+          checkColor: context.colors.surface,
           title: Text(nameOf(repository), style: const TextStyle(fontSize: 15)),
         );
       },
@@ -230,7 +230,7 @@ class _Nothing extends StatelessWidget {
       child: Text(
         message,
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 16, color: AppColors.mutedInk),
+        style: TextStyle(fontSize: 16, color: context.colors.mutedInk),
       ),
     ),
   );
