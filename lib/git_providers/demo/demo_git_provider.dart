@@ -151,6 +151,24 @@ class DemoGitProvider implements GitProvider {
       });
 
   @override
+  Future<void> setResolved(
+    PullRequestId id,
+    String commentId, {
+    required bool isResolved,
+  }) => _respond(() {
+    final comment = _find(_commentsOf(id), (each) => each.id == commentId);
+    if (comment.replyTo != null) {
+      throw const GitException(GitFailure.noPermission);
+    }
+    _changeComments(
+      id,
+      (comments) => comments[comments.indexOf(comment)] = comment.copyWith(
+        isResolved: isResolved,
+      ),
+    );
+  });
+
+  @override
   Future<void> setApproved(PullRequestId id, {required bool isApproved}) =>
       _respond(() {
         _pullRequests[id] = _findOpen(

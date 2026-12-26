@@ -12,13 +12,12 @@ import '../../core/diff.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
 import '../code_viewer/file_view.dart';
-import '../file_tree/file_tree.dart';
 import 'comment_thread_view.dart';
 import 'comment_threads.dart';
 import 'comments.dart';
 
-/// All comments of a pull request, by file and line. The ones on the pull
-/// request as a whole come last, next to where a new one is written.
+/// All comments of a pull request. The threads where somebody wrote last come
+/// first, and resolved ones are folded at the end.
 class CommentsView extends ConsumerStatefulWidget {
   const CommentsView(
     this.id, {
@@ -45,6 +44,9 @@ class CommentsView extends ConsumerStatefulWidget {
 
 class _CommentsViewState extends ConsumerState<CommentsView> {
   final _scroll = ScrollController();
+
+  /// The resolved threads that the user has opened.
+  final _unfolded = <String>{};
 
   @override
   void dispose() {
@@ -90,28 +92,22 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
     if (by.abs() > 1) _scroll.jumpTo((_scroll.offset + by).clamp(0.0, end));
   }
 
-  /// Shows a comment that was just written, at the end.
-  void _scrollToEnd() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      final end = _scroll.position.maxScrollExtent;
-      if ((end - _scroll.offset).abs() < 1) return;
-      _scroll.jumpTo(end);
-      // How long the list is becomes known on the way.
-      _scrollToEnd();
-    });
-  }
+  static Set<String> _newOnes(List<CommentThread>? threads) => {
+    for (final thread in threads ?? const <CommentThread>[])
+      for (final (:comment, :pending) in thread.all)
+        if (pending?.kind == PendingKind.add) comment.id,
+  };
 
   @override
   Widget build(BuildContext context) {
     final id = widget.id;
     final comments = commentsProvider(id);
     ref.listen(threadsProvider(id), (before, now) {
-      final last = now?.lastOrNull;
-      if (last?.first.pending?.kind == PendingKind.add &&
-          last!.place == null &&
-          last.id != before?.lastOrNull?.id) {
-        _scrollToEnd();
+      // Shows a comment that was just written.
+      if (before != null &&
+          _scroll.hasClients &&
+          _newOnes(now).difference(_newOnes(before)).isNotEmpty) {
+        _scroll.jumpTo(0);
       }
     });
     final loaded = ref.watch(comments);
@@ -127,10 +123,15 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
     final changedFiles = changedFilesProvider(id);
     final loadedFiles = ref.watch(changedFiles);
     final files = {
-      for (final row in buildFileTree(loadedFiles.value ?? const []))
-        if (row is FileRow) row.file.path: row.file,
+      for (final file in loadedFiles.value ?? const <ChangedFile>[])
+        file.path: file,
     };
-    final sorted = _sort(threads, files.keys.toList());
+    // An answer that is not sent yet has to stay in sight.
+    bool isDone(CommentThread each) => each.isResolved && !each.hasPendingReply;
+    final sorted = _newestFirst(threads.where((each) => !isDone(each)));
+    final open = sorted.length;
+    sorted.addAll(_newestFirst(threads.where(isDone)));
+    final resolved = sorted.length - open;
     return RefreshIndicator(
       edgeOffset: widget.topInset,
       onRefresh: () => refreshOrTell(context, () {
@@ -150,7 +151,9 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
             controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.only(top: widget.topInset),
-            itemCount: sorted.isEmpty ? 1 : sorted.length,
+            itemCount: sorted.isEmpty
+                ? 1
+                : sorted.length + (resolved > 0 ? 1 : 0),
             itemBuilder: (context, index) {
               if (sorted.isEmpty) {
                 return Padding(
@@ -170,7 +173,10 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
                   ),
                 );
               }
-              final thread = sorted[index];
+              if (index == open) return _ResolvedHeading(resolved);
+              final thread = sorted[index < open ? index : index - 1];
+              // So that it folds when the user resolves it.
+              if (!thread.isResolved) _unfolded.remove(thread.id);
               final file = files[thread.place?.path];
               final lines = thread.isOutdated ? null : thread.place?.lines;
               return Container(
@@ -178,14 +184,21 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
                     ? _targetKey
                     : ValueKey(thread.id),
                 color: context.colors.surface,
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.fromLTRB(14, 2, 7, 4),
+                margin: EdgeInsets.only(bottom: thread.isResolved ? 1 : 6),
+                padding: thread.isResolved
+                    ? const EdgeInsets.fromLTRB(14, 0, 7, 0)
+                    : const EdgeInsets.fromLTRB(14, 2, 7, 4),
                 child: CommentThreadView(
                   id,
                   thread,
                   target: widget.target,
                   editedKey: _targetKey,
                   onTarget: widget.onTarget,
+                  isUnfolded: _unfolded.contains(thread.id),
+                  onUnfold: () => setState(() {
+                    if (!_unfolded.remove(thread.id)) _unfolded.add(thread.id);
+                  }),
+                  label: _nameOf(thread.place),
                   header: _Place(
                     id,
                     thread,
@@ -206,35 +219,43 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
     );
   }
 
-  /// In the order of the file tree, and then by line. Outdated comments come
-  /// after the others of their file.
-  static List<CommentThread> _sort(
-    List<CommentThread> threads,
-    List<String> paths,
-  ) {
-    final order = {for (final (index, path) in paths.indexed) path: index};
-    int compare(CommentThread a, CommentThread b) {
-      final one = a.place, other = b.place;
-      if (one == null || other == null) {
-        return (one == null ? 1 : 0) - (other == null ? 1 : 0);
-      }
-      final byFile = (order[one.path] ?? order.length).compareTo(
-        order[other.path] ?? order.length,
-      );
-      if (byFile != 0) return byFile;
-      if (one.path != other.path) return one.path.compareTo(other.path);
-      if (a.isOutdated != b.isOutdated) return a.isOutdated ? 1 : -1;
-      return (one.lines?.last ?? 0).compareTo(other.lines?.last ?? 0);
-    }
+  static List<CommentThread> _newestFirst(Iterable<CommentThread> threads) =>
+      threads.toList()
+        ..sort((a, b) => b.lastWrittenOn.compareTo(a.lastWrittenOn));
+}
 
-    // Equal ones stay in the order of their time.
-    final indexed = threads.indexed.toList()
-      ..sort((a, b) {
-        final result = compare(a.$2, b.$2);
-        return result != 0 ? result : a.$1.compareTo(b.$1);
-      });
-    return [for (final (_, thread) in indexed) thread];
-  }
+/// Such as `deliver.ts:20`, or null for the pull request as a whole.
+String? _nameOf(CommentPlace? place) {
+  if (place == null) return null;
+  final (:path, :lines) = place;
+  final numbers = switch (lines) {
+    null => '',
+    (:final first, :final last, side: _) when first == last => ':$last',
+    (:final first, :final last, side: _) => ':$first–$last',
+  };
+  return '${path.split('/').last}$numbers';
+}
+
+class _ResolvedHeading extends StatelessWidget {
+  const _ResolvedHeading(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 8, 14, 5),
+    child: Semantics(
+      header: true,
+      child: Text(
+        'Resolved $count',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: context.colors.mutedInk,
+        ),
+      ),
+    ),
+  );
 }
 
 /// Where a thread belongs. Opens the file there.
@@ -255,14 +276,8 @@ class _Place extends StatelessWidget {
   Widget build(BuildContext context) {
     final place = thread.place;
     if (place == null) return const Text('General comment', style: _style);
-    final (:path, :lines) = place;
     final file = this.file;
-    final numbers = switch (lines) {
-      null => '',
-      (:final first, :final last, side: _) when first == last => ':$last',
-      (:final first, :final last, side: _) => ':$first–$last',
-    };
-    final name = '${path.split('/').last}$numbers';
+    final name = _nameOf(place)!;
     if (file == null || isOutdated) {
       return Text(
         isOutdated ? '$name · Outdated' : name,
@@ -273,7 +288,7 @@ class _Place extends StatelessWidget {
     }
     return InkWell(
       onTap: () =>
-          unawaited(context.push(filePath(id, path, thread: thread.id))),
+          unawaited(context.push(filePath(id, place.path, thread: thread.id))),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Text(

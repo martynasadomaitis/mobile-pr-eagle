@@ -7,7 +7,7 @@
 - Zoom with fingers. No percentage or + and − buttons. A reset icon button appears in the toolbar only when zoom is not 100%. The zoom is remembered between files.
 - Line numbers and code scroll sideways together, so line numbers do not take up the screen when zoomed in.
 - A horizontal scrollbar shows that some text does not fit.
-- The vertical scrollbar has a track that shows, by colour, where the changes are.
+- The vertical scrollbar has a track that shows, by colour, where the changes are. It also shows where comments are.
 - The toolbar is compact and hides when scrolling down. Small movements of the finger do not hide it or bring it back. It has arrow buttons for the previous and next change. In landscape, they are just before the button that turns the screen.
 - The change that an arrow leads to lights up for a moment.
 - A toolbar button shows or hides all unchanged lines in the diffs. The choice is remembered between files.
@@ -52,7 +52,7 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - The bars slide away after scrolling down 24 px. They return after scrolling up 72 px and at both ends of the file, without moving the code. `BarScroll` measures this from the furthest place reached, so moving back and forth over less does nothing. Several short drags count together. With a screen reader, the bars always stay.
 - An arrow places the change just below the toolbar, with two lines above it for context. After scrolling by hand, the arrows start from what is on screen. An arrow is dimmed when there is no further change that way.
 - The lines of that change turn yellow and fade back within a second.
-- The change track (`ChangeTrack`) is also the vertical scrollbar. Removed lines are red in its left lane and added lines green in its right lane, so they can be told apart by position too. Touching or dragging it moves through the file. Drags can also start just beside it, where taps still reach the code.
+- The change track (`ChangeTrack`) is also the vertical scrollbar. Removed lines are red in its left lane and added lines green in its right lane, so they can be told apart by position too. Touching or dragging it moves through the file. Drags can also start just beside it, where taps still reach the code. A speech bubble across both lanes marks comments, grey when all at that place are resolved.
 - The horizontal scrollbar stays visible whenever lines are wider than the screen.
 - `CodeViewController` connects the bars to the code. It carries the zoom, the place in the file, whether the bars show, and which arrows are available.
 - Previous and next file follow the order of the file tree. "File 4 of 7" leads back to where the file was opened, the tree or a comment.

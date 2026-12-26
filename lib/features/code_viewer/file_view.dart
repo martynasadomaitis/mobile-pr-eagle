@@ -77,6 +77,9 @@ class _FileViewState extends ConsumerState<FileView> {
 
   /// The threads whose replies show.
   final _openThreads = <String>{};
+
+  /// The resolved threads that the reader has opened.
+  late final _unfolded = {?widget.openAt};
   final _threadKeys = <String, GlobalKey>{};
   final _editedKey = GlobalKey();
 
@@ -192,6 +195,7 @@ class _FileViewState extends ConsumerState<FileView> {
               const <CommentThread>[])
         if (thread.place?.path == _file.path) thread,
     ];
+    final placed = placeThreads(threads, _rows);
     return CodeView(
       key: ValueKey(widget.layout),
       lines: page.lines,
@@ -202,7 +206,11 @@ class _FileViewState extends ConsumerState<FileView> {
       tintChanges: !isFull,
       split: ref.watch(splitProvider),
       onSplit: ref.read(splitProvider.notifier).choose,
-      insets: _insets(page, placeThreads(threads, _rows)),
+      insets: _insets(page, placed),
+      comments: {
+        for (final MapEntry(key: row, value: threads) in placed.entries)
+          row: threads.every((each) => each.thread.isResolved),
+      },
       onComment: (column, first, last) {
         final lines = linesOfRows(page, column, first, last);
         if (lines == null) return;
@@ -279,6 +287,8 @@ class _FileViewState extends ConsumerState<FileView> {
     final lines = thread.place!.lines;
     final hasPending = thread.hasPendingReply;
     final isOpen = hasPending || _openThreads.contains(thread.id);
+    // So that it folds when the user resolves it.
+    if (!thread.isResolved) _unfolded.remove(thread.id);
     return Container(
       key: _threadKeys[thread.id] ??= GlobalKey(),
       padding: const EdgeInsets.fromLTRB(12, 0, 5, 2),
@@ -286,41 +296,33 @@ class _FileViewState extends ConsumerState<FileView> {
         color: context.colors.commentGround,
         border: Border(bottom: BorderSide(color: context.colors.divider)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!isAtLine || lines!.first != lines.last)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                lines == null ? 'Whole file' : linesLabel(lines),
-                style: TextStyle(fontSize: 12, color: context.colors.mutedInk),
-              ),
-            ),
-          CommentThreadView(
-            widget.version.revision.id,
-            thread,
-            target: widget.target,
-            editedKey: _editedKey,
-            isOpen: isOpen,
-            // What could not be sent must not get out of sight.
-            onToggle: hasPending
-                ? null
-                : () => setState(() {
-                    if (!_openThreads.remove(thread.id)) {
-                      _openThreads.add(thread.id);
-                    }
-                  }),
-            onTarget: (target) {
-              // The reply will show among the others.
-              if (target.replyTo != null) _openThreads.add(thread.id);
-              widget.onTarget(target);
-            },
-          ),
-        ],
+      child: CommentThreadView(
+        widget.version.revision.id,
+        thread,
+        target: widget.target,
+        editedKey: _editedKey,
+        label: isAtLine && lines!.first == lines.last
+            ? null
+            : lines == null
+            ? 'Whole file'
+            : linesLabel(lines),
+        isUnfolded: _unfolded.contains(thread.id),
+        onUnfold: () => _toggle(_unfolded, thread),
+        isOpen: isOpen,
+        // What could not be sent must not get out of sight.
+        onToggle: hasPending ? null : () => _toggle(_openThreads, thread),
+        onTarget: (target) {
+          // The reply will show among the others.
+          if (target.replyTo != null) _openThreads.add(thread.id);
+          widget.onTarget(target);
+        },
       ),
     );
   }
+
+  void _toggle(Set<String> threads, CommentThread thread) => setState(() {
+    if (!threads.remove(thread.id)) threads.add(thread.id);
+  });
 
   /// Text has no zero characters. Git looks for them near the start too.
   static bool _isBinary(List<String> lines) =>

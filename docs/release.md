@@ -52,8 +52,9 @@ The iOS project is only kept working. Before a release there, it needs signing, 
 
 ## Icon
 
-The icon is the eagle from the app's header (`lib/app/widgets/eagle.dart`).
+The icon is the eagle's face from the app's header. After changing it in `lib/app/widgets/eagle.dart`, run `flutter test tool/make_icons.dart`. That writes:
 
-- `flutter test tool/make_icons.dart` draws the images for iOS and for Android before version 8.
-- Newer Android uses `ic_launcher_foreground.xml`, and `ic_launcher_monochrome.xml` for icons in the colours of the wallpaper. Change these by hand.
-- Android 12 and later also show the icon while the app starts.
+- the images for iOS, and for Android before version 8
+- `ic_launcher_foreground.xml` for newer Android, and `ic_launcher_monochrome.xml` for icons in the colours of the wallpaper
+
+Android 12 and later also show the icon while the app starts.

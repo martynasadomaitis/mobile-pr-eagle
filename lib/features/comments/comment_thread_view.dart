@@ -19,8 +19,9 @@ String linesLabel(FileLines lines) {
   return first == last ? '$name $last' : '${name}s $first–$last';
 }
 
-/// A comment and the replies to it.
-class CommentThreadView extends StatelessWidget {
+/// A comment and the replies to it. Of a resolved thread, only one line shows
+/// until the user opens it.
+class CommentThreadView extends ConsumerWidget {
   const CommentThreadView(
     this.id,
     this.thread, {
@@ -28,6 +29,9 @@ class CommentThreadView extends StatelessWidget {
     required this.target,
     required this.onTarget,
     required this.editedKey,
+    required this.isUnfolded,
+    required this.onUnfold,
+    this.label,
     this.header,
     this.code,
     this.isOpen = true,
@@ -46,8 +50,16 @@ class CommentThreadView extends StatelessWidget {
   /// Marks the comment that the user is changing, if it is one of these.
   final GlobalKey editedKey;
 
-  /// Shown above the comments, with the Reply button at its end. Without it,
-  /// that button is beside the first name.
+  /// Whether all of a resolved thread shows, and what to do when the user wants
+  /// to change that.
+  final bool isUnfolded;
+  final VoidCallback onUnfold;
+
+  /// What the thread is about, if that is not clear from its place.
+  final String? label;
+
+  /// Shown above the comments instead of the [label], with the buttons at its
+  /// end. Without it, they are beside the first name.
   final Widget? header;
 
   /// Shown below the header.
@@ -59,8 +71,67 @@ class CommentThreadView extends StatelessWidget {
   /// Called to show or hide the replies.
   final VoidCallback? onToggle;
 
+  /// Whether the user is answering or changing one of these comments.
+  bool get _isWriting {
+    final edited = target?.editing?.id;
+    return target?.replyTo?.id == thread.id ||
+        edited != null && thread.all.any((each) => each.comment.id == edited);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!thread.isResolved) return _all(context, ref);
+    // What the user writes about, or could not send, must not get out of sight.
+    final mustShow = _isWriting || thread.hasPending;
+    final isOpen = isUnfolded || mustShow;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _ResolvedLine(
+                thread,
+                label: label,
+                isOpen: isOpen,
+                onTap: mustShow ? null : onUnfold,
+              ),
+            ),
+            if (isOpen)
+              SmallButton(
+                'Reopen',
+                onPressed: _isBusy(ref)
+                    ? null
+                    : () => _setResolved(context, ref, isResolved: false),
+              ),
+          ],
+        ),
+        if (isOpen) _all(context, ref),
+      ],
+    );
+  }
+
+  /// Whether a thread is being resolved. The next one can move under the finger
+  /// then, and must not get the second tap.
+  bool _isBusy(WidgetRef ref) => ref.watch(resolvingProvider(id)).isNotEmpty;
+
+  Future<void> _setResolved(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool isResolved,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(resolvingProvider(id).notifier)
+          .setResolved(thread.id, isResolved: isResolved);
+    } on Object catch (error) {
+      // Waits for a message with Undo, because closing it deletes the comment.
+      messenger.showSnackBar(SnackBar(content: Text(errorMessage(error))));
+    }
+  }
+
+  Widget _all(BuildContext context, WidgetRef ref) {
     final replies = thread.replies.length;
     Key? keyOf(ThreadComment each) =>
         target?.editing?.id == each.comment.id ? editedKey : null;
@@ -76,6 +147,22 @@ class CommentThreadView extends StatelessWidget {
             ))
           : null,
     );
+    final buttons = [
+      // It would take away what the user is writing about.
+      if (canReply &&
+          !_isWriting &&
+          !thread.isResolved &&
+          !thread.first.comment.isDeleted)
+        _IconAction(
+          Icons.check_circle_outline,
+          tooltip: 'Resolve',
+          color: context.colors.added,
+          onPressed: _isBusy(ref)
+              ? null
+              : () => _setResolved(context, ref, isResolved: true),
+        ),
+      reply,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -83,8 +170,16 @@ class CommentThreadView extends StatelessWidget {
           Row(
             children: [
               Expanded(child: header),
-              reply,
+              ...buttons,
             ],
+          )
+        else if (label case final label?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: context.colors.mutedInk),
+            ),
           ),
         ?code,
         _CommentView(
@@ -103,7 +198,7 @@ class CommentThreadView extends StatelessWidget {
                     : '$replies replies',
                 onPressed: onToggle,
               ),
-            if (header == null) reply,
+            if (header == null) ...buttons,
           ],
         ),
         if (isOpen)
@@ -116,6 +211,78 @@ class CommentThreadView extends StatelessWidget {
               onTarget: onTarget,
             ),
       ],
+    );
+  }
+}
+
+/// Opens a resolved thread, or folds it again.
+class _ResolvedLine extends StatelessWidget {
+  const _ResolvedLine(
+    this.thread, {
+    required this.label,
+    required this.isOpen,
+    required this.onTap,
+  });
+
+  final CommentThread thread;
+  final String? label;
+  final bool isOpen;
+  final VoidCallback? onTap;
+
+  static final _spaces = RegExp(r'\s+');
+
+  @override
+  Widget build(BuildContext context) {
+    final comment = thread.first.comment;
+    final name = comment.author.isMe ? 'You' : comment.author.name;
+    final color = context.colors.mutedInk;
+    const strong = TextStyle(fontWeight: FontWeight.w600);
+    return Semantics(
+      button: true,
+      expanded: isOpen,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 30),
+          child: Row(
+            spacing: 5,
+            children: [
+              Icon(
+                Icons.check_circle,
+                size: 16,
+                color: color,
+                semanticLabel: isOpen ? null : 'Resolved',
+              ),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: isOpen
+                        ? const [TextSpan(text: 'Resolved', style: strong)]
+                        : [
+                            if (label case final label?)
+                              TextSpan(text: '$label  ', style: strong),
+                            TextSpan(
+                              text: comment.isDeleted
+                                  ? 'This comment was deleted.'
+                                  : '$name: '
+                                        '${comment.text.replaceAll(_spaces, ' ')}',
+                            ),
+                          ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: color),
+                ),
+              ),
+              Icon(
+                isOpen ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+                color: color,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -309,7 +476,7 @@ class _IconAction extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final Color color;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => IconButton(

@@ -98,6 +98,7 @@ class CodeView extends StatefulWidget {
     required this.lines,
     this.oldLines,
     this.insets = const {},
+    this.comments = const {},
     this.controller,
     this.topInset = 0,
     this.bottomInset = 0,
@@ -121,6 +122,10 @@ class CodeView extends StatefulWidget {
   /// index is -1 above the first line. A [PreferredSizeWidget] has a known
   /// height, so that the code around it can stay in place.
   final Map<int, Widget> insets;
+
+  /// The indexes in [insets] that have comments, and whether all of these are
+  /// resolved. The scrollbar shows where they are.
+  final Map<int, bool> comments;
   final CodeViewController? controller;
 
   /// Empty space above the first line, for a toolbar that covers the code.
@@ -756,6 +761,18 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
           bottom:
               (last < first ? _topOfRow(first) : _bottomOfRow(last)) / height,
           kind: kind,
+        ),
+    ];
+  }
+
+  List<TrackComment> _trackComments() {
+    final height = math.max(_contentHeight, _viewport.height);
+    return [
+      for (final MapEntry(key: row, value: isResolved)
+          in widget.comments.entries)
+        (
+          top: (row < 0 ? widget.topInset : _bottomOfRow(row)) / height,
+          isResolved: isResolved,
         ),
     ];
   }
@@ -1434,6 +1451,7 @@ class CodeViewState extends State<CodeView> with TickerProviderStateMixin {
                 child: ChangeTrack(
                   moved: Listenable.merge([_scrollY, _layoutChanged]),
                   marks: _trackMarks,
+                  comments: _trackComments,
                   window: _trackWindow,
                   onSeek: _seek,
                   onSeekEnd: _endControlDrag,

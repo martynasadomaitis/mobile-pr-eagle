@@ -73,4 +73,37 @@ void main() {
     ]);
     expect(countComments(buildThreads(all, changes)), 4);
   });
+
+  test('knows when somebody last wrote', () {
+    Comment at(int day, {String? replyTo, bool isDeleted = false}) => Comment(
+      id: '$day',
+      author: const Person(id: 'a', name: 'A'),
+      createdOn: DateTime(2026, 1, day),
+      text: '',
+      replyTo: replyTo,
+      isDeleted: isDeleted,
+    );
+    final [thread, other] = buildThreads([
+      at(1),
+      at(2),
+      at(5, replyTo: '1'),
+      at(7, replyTo: '1', isDeleted: true),
+    ], const {});
+    expect(thread.lastWrittenOn, DateTime(2026, 1, 5));
+    expect(other.lastWrittenOn, DateTime(2026, 1, 2));
+  });
+
+  test('is resolved as the user has just chosen', () {
+    List<bool> states(Map<String, bool> resolving) => [
+      for (final thread in buildThreads(
+        [comment('1'), comment('2').copyWith(isResolved: true)],
+        // From before it was resolved.
+        {'2': PendingComment(PendingKind.edit, comment('2'))},
+        resolving,
+      ))
+        thread.isResolved,
+    ];
+    expect(states({}), [false, true]);
+    expect(states({'1': true, '2': false}), [true, false]);
+  });
 }

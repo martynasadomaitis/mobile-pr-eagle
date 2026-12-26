@@ -1995,6 +1995,40 @@ void main() {
     );
   });
 
+  testWidgets('the track shows where comments are', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CodeView(
+          lines: [for (var i = 0; i < 100; i++) CodeLine('x', number: i + 1)],
+          insets: const {
+            -1: SizedBox(height: 20),
+            49: SizedBox(height: 20),
+            99: SizedBox(height: 20),
+          },
+          comments: const {-1: false, 49: true, 99: false},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    PaintPattern bubble(double top, Color color) =>
+        paints..something((method, arguments) {
+          if (method != #drawPath) return false;
+          final [Path path, Paint paint] = arguments;
+          return paint.style == PaintingStyle.fill &&
+              paint.color.toARGB32() == color.toARGB32() &&
+              (path.getBounds().top - top).abs() < 1;
+        });
+    final track = find.descendant(
+      of: find.byType(ChangeTrack),
+      matching: find.byType(CustomPaint),
+    );
+    const colors = AppColors.light;
+    // 100 lines and three widgets of 20, and 80 of empty room, on 600.
+    expect(track, bubble(0, colors.link));
+    expect(track, bubble(1020 / 2140 * 600, colors.outline));
+    expect(track, bubble(2040 / 2140 * 600, colors.link));
+  });
+
   group('selection text', () {
     test('keeps tabs, non-Latin text and empty lines', () {
       final lines = [

@@ -628,6 +628,28 @@ void main() {
       expect(loaded.map((c) => c.id), ['2', '3', '4', '5']);
     });
 
+    test('are resolved when Bitbucket says so', () async {
+      final loaded = await load([
+        comment(1),
+        {...comment(2), 'resolution': null},
+        {
+          ...comment(3),
+          'resolution': {'type': 'comment_resolution'},
+        },
+      ]);
+      expect(loaded.map((c) => c.isResolved), [false, false, true]);
+    });
+
+    test('that could not be resolved say why', () async {
+      site.instead = (request) => request.method == 'GET'
+          ? http.Response(jsonEncode(comment(1)), 200)
+          : http.Response('{}', 409);
+      await expectLater(
+        provider.setResolved(id, '1', isResolved: true),
+        throwsGitFailure(GitFailure.conflict),
+      );
+    });
+
     test('show names instead of codes, and send the codes', () async {
       final loaded = await load([
         comment(

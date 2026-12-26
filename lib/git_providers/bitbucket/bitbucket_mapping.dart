@@ -45,6 +45,7 @@ class BitbucketMapping {
     'user.display_name',
     'parent.id',
     'inline.*',
+    'resolution.type',
   ];
 
   /// Null stands for somebody whose account was deleted.
@@ -225,6 +226,7 @@ class BitbucketMapping {
       place: inline == null ? null : _placeOf(inline),
       isOutdated: inline?['outdated'] as bool? ?? false,
       isDeleted: isDeleted,
+      isResolved: json['resolution'] != null,
     );
   }
 

@@ -64,11 +64,28 @@ class _Provider extends DemoGitProvider {
     PullRequestId id,
     String commentId,
     String text,
-  ) => _send('edit $text', () => super.editComment(id, commentId, text));
+  ) => _send('edit $text', () async {
+    final answer = await super.editComment(id, commentId, text);
+    await lateAnswer?.future;
+    return answer;
+  });
+
+  /// Holds back the answer to a change that is already done.
+  Completer<void>? lateAnswer;
 
   @override
   Future<void> deleteComment(PullRequestId id, String commentId) =>
       _send('delete $commentId', () => super.deleteComment(id, commentId));
+
+  @override
+  Future<void> setResolved(
+    PullRequestId id,
+    String commentId, {
+    required bool isResolved,
+  }) => _send(
+    '${isResolved ? 'resolve' : 'reopen'} $commentId',
+    () => super.setResolved(id, commentId, isResolved: isResolved),
+  );
 
   @override
   Future<void> setApproved(PullRequestId id, {required bool isApproved}) =>
@@ -184,15 +201,26 @@ void main() {
   CodeView code(WidgetTester tester) => tester.widget(find.byType(CodeView));
 
   group('comments', () {
-    testWidgets('are listed by file and line, and open the file there', (
+    testWidgets('are listed from the newest, and open the file there', (
       tester,
     ) async {
       await open(tester, tab: 'Comments 5');
       expect(find.text('backoff.ts:16'), findsOne);
       expect(find.text('await sleep(backoff(i));'), findsOne);
       expect(
-        tester.getTopLeft(find.text('backoff.ts:16')).dy,
-        lessThan(tester.getTopLeft(find.text('deliver.ts:20')).dy),
+        [
+          // Its first comment is older, but its last answer is the newest.
+          for (final name in [
+            'deliver.ts:20',
+            'deliver.test.ts:26',
+            'backoff.ts:16',
+          ])
+            tester.getTopLeft(find.text(name)).dy,
+        ],
+        orderedEquals([
+          for (final reply in find.text('Reply').evaluate())
+            closeTo(tester.getTopLeft(find.byWidget(reply.widget)).dy, 12),
+        ]),
       );
       // Only on own comments.
       expect(find.byTooltip('Edit your comment'), findsExactly(2));
@@ -205,14 +233,17 @@ void main() {
       expect(find.textContaining('Good catch'), findsOne);
     });
 
-    testWidgets('a new one shows at once and goes to the end', (tester) async {
+    testWidgets('a new one shows at once at the top', (tester) async {
       await open(tester, tab: 'Comments 5');
       provider.gate = Completer();
       await write(tester, '  Looks **good** to me ');
       await tapTip(tester, 'Send');
       expect(provider.sent, ['add Looks **good** to me']);
       expect(find.textContaining('sending…'), findsOne);
-      expect(find.text('General comment'), findsOne);
+      expect(
+        tester.getTopLeft(find.text('General comment')).dy,
+        lessThan(tester.getTopLeft(find.text('deliver.ts:20')).dy),
+      );
       expect(find.text('Comments 6'), findsOne);
       // It cannot be changed or answered yet.
       expect(find.byTooltip('Edit your comment'), findsExactly(2));
@@ -395,9 +426,10 @@ void main() {
       expect(find.text('Good idea'), findsOne);
       expect(find.text('Reply to Jonas L.'), findsNothing);
       final comments = await provider.comments(_id);
-      expect(comments.last.replyTo, 'jitter');
+      expect(comments.last.replyTo, 'sleep');
 
-      await tapTip(tester, 'Edit your comment');
+      await tester.tap(find.byTooltip('Edit your comment').at(1));
+      await tester.pumpAndSettle();
       expect(find.text('Edit your comment'), findsOne);
       await write(tester, 'A very good idea');
       await tapTip(tester, 'Save');
@@ -406,7 +438,8 @@ void main() {
 
       // A change that fails can be forgotten.
       provider.sendFailure = _offline;
-      await tapTip(tester, 'Edit your comment');
+      await tester.tap(find.byTooltip('Edit your comment').at(1));
+      await tester.pumpAndSettle();
       await write(tester, 'Another text');
       await tapTip(tester, 'Save');
       expect(find.text('Another text'), findsOne);
@@ -669,6 +702,199 @@ void main() {
       expect(reply.bottom, lessThan(field.top));
     });
 
+    testWidgets('a new one shows although the list was scrolled', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        tab: 'Comments 30',
+        prepare: () async {
+          for (var i = 0; i < 25; i++) {
+            await provider.addComment(_id, 'General $i');
+          }
+        },
+      );
+      await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(find.text('General 24'), findsNothing);
+      provider.gate = Completer();
+      await write(tester, 'The newest');
+      await tapTip(tester, 'Send');
+      expect(find.text('The newest').hitTestable(), findsOne);
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('The newest').hitTestable(), findsOne);
+      expect(find.text('General 24'), findsOne);
+    });
+
+    testWidgets('resolved ones are folded at the end', (tester) async {
+      await open(tester, tab: 'Comments 5');
+      expect(find.textContaining('Resolved'), findsNothing);
+      provider.gate = Completer();
+      await tapTip(tester, 'Resolve');
+      // At once, and a second tap does nothing.
+      expect(find.text('Resolved 1'), findsOne);
+      final folded = find.textContaining('Jonas L.: This also waits 16 s');
+      expect(
+        tester.getTopLeft(folded).dy,
+        greaterThan(tester.getTopLeft(find.text('Resolved 1')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Resolved 1')).dy,
+        greaterThan(tester.getTopLeft(find.text('backoff.ts:16')).dy),
+      );
+      expect(find.textContaining('Good catch'), findsNothing);
+      await tester.tap(folded);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Good catch'), findsOne);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Reopen'))
+            .onPressed,
+        isNull,
+      );
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(provider.sent, ['resolve sleep']);
+      expect(find.text('Comments 5'), findsOne);
+
+      // Folds, opens, and goes back to the others.
+      await tester.tap(find.text('Resolved'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reopen'), findsNothing);
+      await tester.tap(folded);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Reopen');
+      expect(provider.sent.last, 'reopen sleep');
+      expect(find.textContaining('Resolved'), findsNothing);
+      // It does not stay open for the next time.
+      await tapTip(tester, 'Resolve');
+      expect(find.textContaining('Good catch'), findsNothing);
+    });
+
+    testWidgets('resolving that fails is taken back', (tester) async {
+      await open(tester, tab: 'Comments 5');
+      provider.sendFailure = _offline;
+      await tapTip(tester, 'Resolve');
+      expect(find.text(GitFailure.offline.message), findsOne);
+      expect(find.textContaining('Resolved'), findsNothing);
+      expect(find.textContaining('Good catch'), findsOne);
+      await waitForMessage(tester);
+    });
+
+    testWidgets('an unsent answer stays in sight in a resolved thread', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        tab: 'Comments 45',
+        prepare: () async {
+          for (var i = 0; i < 40; i++) {
+            final comment = await provider.addComment(_id, 'Done $i');
+            await provider.setResolved(_id, comment.id, isResolved: true);
+          }
+          provider.sent.clear();
+        },
+      );
+      final list = find.byType(ListView).last;
+      final oldest = find.textContaining('Done 0');
+      await tester.dragUntilVisible(oldest, list, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tester.tap(oldest);
+      await tester.pumpAndSettle();
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reply').last);
+      await tester.pumpAndSettle();
+
+      provider
+        ..gate = Completer()
+        ..sendFailure = _offline;
+      await write(tester, 'Not sent yet');
+      await tapTip(tester, 'Send');
+      expect(find.text('Not sent yet').hitTestable(), findsOne);
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Not sent yet').hitTestable(), findsOne);
+      expect(find.text('Reopen'), findsOne);
+
+      provider.sendFailure = null;
+      await tapText(tester, 'Try again');
+      expect(provider.sent, ['add Not sent yet', 'add Not sent yet']);
+      // Now it is among the resolved ones, and open as the user left it.
+      expect(
+        tester.getTopLeft(find.text('Reopen')).dy,
+        greaterThan(tester.getTopLeft(find.text('Resolved 40')).dy),
+      );
+    });
+
+    testWidgets('one that the user writes about cannot be resolved', (
+      tester,
+    ) async {
+      await open(tester, tab: 'Comments 5');
+      expect(find.byTooltip('Resolve'), findsExactly(3));
+      await tester.tap(find.text('Reply').first);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Resolve'), findsExactly(2));
+      await tapText(tester, 'Cancel');
+      expect(find.byTooltip('Resolve'), findsExactly(3));
+      await tapTip(tester, 'Edit your comment');
+      expect(find.byTooltip('Resolve'), findsExactly(2));
+    });
+
+    testWidgets('two taps resolve one', (tester) async {
+      await open(tester, tab: 'Comments 5');
+      final at = tester.getCenter(find.byTooltip('Resolve').first);
+      provider.gate = Completer();
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 150));
+      // The next thread is there now.
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(provider.sent, ['resolve sleep']);
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+      expect(provider.sent, ['resolve sleep', 'resolve timeout']);
+    });
+
+    testWidgets('resolving stays when an older answer comes later', (
+      tester,
+    ) async {
+      await open(tester, tab: 'Comments 5');
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PullRequestScreen)),
+      );
+      final timeout = (await provider.comments(
+        _id,
+      )).firstWhere((each) => each.id == 'timeout');
+      provider.lateAnswer = Completer();
+      container
+          .read(pendingCommentsProvider(_id).notifier)
+          .edit(timeout, 'And one for an error?');
+      await tester.pumpAndSettle();
+      await container
+          .read(resolvingProvider(_id).notifier)
+          .setResolved('timeout', isResolved: true);
+      provider.lateAnswer!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Resolved 1'), findsOne);
+      expect(find.textContaining('And one for an error?'), findsOne);
+    });
+
+    testWidgets('resolving that fails does not end Undo', (tester) async {
+      await open(tester, tab: 'Comments 5');
+      await tapTip(tester, 'Delete your comment');
+      provider.sendFailure = _offline;
+      await tapTip(tester, 'Resolve');
+      expect(provider.sent, ['resolve timeout']);
+      await tapText(tester, 'Undo');
+      expect(find.text(GitFailure.offline.message), findsOne);
+      await waitForMessage(tester);
+      expect(provider.sent, ['resolve timeout']);
+    });
+
     testWidgets('an empty list tells how to start', (tester) async {
       await open(
         tester,
@@ -692,6 +918,36 @@ void main() {
       await tester.tap(fileRow(file));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('resolved ones are one line that can be opened', (
+      tester,
+    ) async {
+      await openFile(tester, 'deliver.ts');
+      final row = code(tester).comments.keys.single;
+      expect(code(tester).comments, {row: false});
+      await tester.drag(find.byType(CodeView), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      await tapTip(tester, 'Resolve');
+      expect(provider.sent, ['resolve sleep']);
+      expect(code(tester).comments, {row: true});
+      final folded = find.textContaining('Jonas L.: This also waits 16 s');
+      expect(folded, findsOne);
+      expect(find.text('Reply'), findsNothing);
+
+      // It is open when the reader comes for it.
+      await tapTip(tester, 'Back');
+      await tapText(tester, 'Comments 5');
+      await tester.tap(folded);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'deliver.ts:20');
+      expect(find.byType(FileViewerScreen), findsOne);
+      expect(find.text('Reopen'), findsOne);
+      expect(find.text('2 replies'), findsOne);
+      await tester.tap(find.text('Resolved'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reopen'), findsNothing);
+      expect(folded, findsOne);
+    });
 
     testWidgets('tapping a line number adds one', (tester) async {
       await openFile(tester, 'deliver.ts');
@@ -1043,7 +1299,18 @@ void main() {
       await tapTip(tester, 'Send');
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('lock.ts').first);
+      // Outdated ones cannot be opened.
+      final current = find.textContaining(RegExp(r'^lock\.ts:[\d–]+$'));
+      await tester.dragUntilVisible(
+        current,
+        find.byType(ListView).last,
+        const Offset(0, -60),
+      );
+      await tester.pumpAndSettle();
+      // From under the toolbar.
+      await tester.drag(find.byType(ListView).last, const Offset(0, 120));
+      await tester.pumpAndSettle();
+      await tester.tap(current.first);
       await tester.pumpAndSettle();
       expect(find.byType(FileViewerScreen), findsOne);
       await tester.tap(find.text('Reply').first);

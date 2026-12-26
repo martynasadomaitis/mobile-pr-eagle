@@ -156,6 +156,29 @@ void gitProviderTests(GitProvider Function() create) {
     );
   });
 
+  test('resolves threads and opens them again', () async {
+    final provider = create();
+    final PullRequest(:id) = await other(provider);
+    final first = await provider.addComment(id, 'One');
+    final reply = await provider.addComment(id, 'Two', replyTo: first.id);
+    expect(first.isResolved, isFalse);
+    Future<Map<String, bool>> resolved() async => {
+      for (final each in await provider.comments(id))
+        if (each.id == first.id || each.id == reply.id)
+          each.id: each.isResolved,
+    };
+    for (final isResolved in [true, false]) {
+      await provider.setResolved(id, first.id, isResolved: isResolved);
+      expect(await resolved(), {first.id: isResolved, reply.id: false});
+      // Somebody else can have done it before.
+      await provider.setResolved(id, first.id, isResolved: isResolved);
+      expect(await resolved(), {first.id: isResolved, reply.id: false});
+    }
+    // Changing its text leaves it resolved.
+    await provider.setResolved(id, first.id, isResolved: true);
+    expect((await provider.editComment(id, first.id, '1')).isResolved, isTrue);
+  });
+
   test("does not change somebody else's comment", () async {
     final provider = create();
     for (final PullRequest(:id) in await provider.pullRequests(

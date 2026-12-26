@@ -97,7 +97,8 @@ Could this be **one** component? For example:
 ];
 
 /// As many comments on every file as it says it has. One of them is outdated,
-/// one is about the whole file, and one is deleted but has an answer.
+/// one is about the whole file, one is deleted but has an answer, and some are
+/// resolved.
 List<Comment> generatedComments(List<DemoFile> files, DateTime now) {
   final comments = <Comment>[];
   for (final demo in files) {
@@ -120,6 +121,7 @@ List<Comment> generatedComments(List<DemoFile> files, DateTime now) {
             ? first.place
             : (path: path, lines: i == 3 ? null : change),
         isOutdated: !isReply && i == 4,
+        isResolved: !isReply && i > 0 && i % 7 == 0,
       );
       comments.add(comment);
       if (!isReply) first = comment;

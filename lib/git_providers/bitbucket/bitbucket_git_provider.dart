@@ -345,6 +345,30 @@ class BitbucketGitProvider implements GitProvider {
       _change('DELETE', _url(id, ['comments', commentId]));
 
   @override
+  Future<void> setResolved(
+    PullRequestId id,
+    String commentId, {
+    required bool isResolved,
+  }) async {
+    try {
+      await _change(
+        isResolved ? 'POST' : 'DELETE',
+        _url(id, ['comments', commentId, 'resolve']),
+      );
+    } on GitException catch (error) {
+      if (error.failure != GitFailure.conflict &&
+          error.failure != GitFailure.notFound) {
+        rethrow;
+      }
+      // Bitbucket also answers like this when somebody else was faster.
+      final now = await _api.object(
+        _url(id, ['comments', commentId], _oneComment),
+      );
+      if (_mapping.comment(now).isResolved != isResolved) rethrow;
+    }
+  }
+
+  @override
   Future<void> setApproved(PullRequestId id, {required bool isApproved}) =>
       _change(isApproved ? 'POST' : 'DELETE', _url(id, ['approve']));
 

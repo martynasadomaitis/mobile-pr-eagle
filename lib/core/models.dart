@@ -246,6 +246,7 @@ class Comment {
     this.place,
     this.isOutdated = false,
     this.isDeleted = false,
+    this.isResolved = false,
   });
 
   final String id;
@@ -268,11 +269,15 @@ class Comment {
   /// Deleted comments are still there while they have replies.
   final bool isDeleted;
 
+  /// Whether the thread that starts with this comment is done.
+  final bool isResolved;
+
   Comment copyWith({
     String? text,
     CommentPlace? place,
     bool? isOutdated,
     bool? isDeleted,
+    bool? isResolved,
   }) => Comment(
     id: id,
     author: author,
@@ -282,5 +287,6 @@ class Comment {
     place: place ?? this.place,
     isOutdated: isOutdated ?? this.isOutdated,
     isDeleted: isDeleted ?? this.isDeleted,
+    isResolved: isResolved ?? this.isResolved,
   );
 }

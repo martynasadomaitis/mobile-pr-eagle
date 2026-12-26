@@ -222,6 +222,25 @@ class FakeBitbucket {
       case ('DELETE', ['comments', final comment]):
         await demo.deleteComment(id, _idOf(int.parse(comment)));
         return http.Response('', 204);
+      case ('POST' || 'DELETE', ['comments', final comment, 'resolve']):
+        final isResolved = request.method == 'POST';
+        final thread = _idOf(int.parse(comment));
+        final now = (await demo.comments(id)).firstWhere((c) => c.id == thread);
+        if (now.isResolved == isResolved) {
+          return _json(<String, Object>{}, isResolved ? 409 : 404);
+        }
+        await demo.setResolved(id, thread, isResolved: isResolved);
+        return isResolved
+            ? _json({'type': 'comment_resolution'})
+            : http.Response('', 204);
+      case ('GET', ['comments', final comment]):
+        return _json(
+          _comment(
+            (await demo.comments(
+              id,
+            )).firstWhere((c) => c.id == _idOf(int.parse(comment))),
+          ),
+        );
       case ('POST' || 'DELETE', ['approve']):
         await demo.setApproved(id, isApproved: request.method == 'POST');
         return request.method == 'POST'
@@ -379,6 +398,7 @@ class FakeBitbucket {
     'content': {'raw': it.text, 'html': ''},
     'user': _person(it.author),
     if (it.replyTo case final parent?) 'parent': {'id': _numberOf(parent)},
+    if (it.isResolved) 'resolution': {'type': 'comment_resolution'},
     if (it.place case final place?)
       'inline': {
         'path': place.path,

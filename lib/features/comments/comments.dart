@@ -200,7 +200,13 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
                 if (each.id != sent.id) each,
               sent,
             ]
-          : [for (final each in comments) each.id == sent.id ? sent : each],
+          : [
+              for (final each in comments)
+                each.id == sent.id
+                    // The answer can be from before the user resolved it.
+                    ? sent.copyWith(isResolved: each.isResolved)
+                    : each,
+            ],
     );
     if (_changes.remove(comment.id) case final change?
         when change.trim() != sent.text.trim()) {
@@ -253,13 +259,66 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
   }
 }
 
+/// The threads that the user is resolving (true) or opening again (false), by
+/// the id of their first comment.
+final resolvingProvider =
+    NotifierProvider.family<Resolving, Map<String, bool>, PullRequestId>(
+      Resolving.new,
+    );
+
+class Resolving extends Notifier<Map<String, bool>> {
+  Resolving(this.id);
+
+  final PullRequestId id;
+
+  @override
+  Map<String, bool> build() {
+    ref.watch(userIdProvider);
+    return const {};
+  }
+
+  /// Shows at once. Throws when it fails, and then it is as before. Does
+  /// nothing while another one is on its way.
+  Future<void> setResolved(String thread, {required bool isResolved}) async {
+    if (state.isNotEmpty) return;
+    final user = ref.read(userIdProvider);
+    state = {thread: isResolved};
+    try {
+      await ref
+          .read(gitProviderProvider)
+          .setResolved(id, thread, isResolved: isResolved);
+      final comments = commentsProvider(id);
+      if (ref.read(comments.exists)) {
+        ref
+            .read(comments.notifier)
+            ._change(
+              (all) => [
+                for (final each in all)
+                  each.id == thread
+                      ? each.copyWith(isResolved: isResolved)
+                      : each,
+              ],
+            );
+      }
+    } on Object {
+      // It is not the next user's problem.
+      if (ref.read(userIdProvider) == user) rethrow;
+    } finally {
+      if (ref.read(userIdProvider) == user) state = const {};
+    }
+  }
+}
+
 /// All comments of a pull request with what the user is doing to them, or null
 /// until they have loaded.
 final threadsProvider = Provider.autoDispose
     .family<List<CommentThread>?, PullRequestId>((ref, id) {
       final comments = ref.watch(commentsProvider(id)).value;
       final pending = ref.watch(pendingCommentsProvider(id));
-      return comments == null ? null : buildThreads(comments, pending);
+      final resolving = ref.watch(resolvingProvider(id));
+      return comments == null
+          ? null
+          : buildThreads(comments, pending, resolving);
     });
 
 /// What a text is written for. All null means a comment on the pull request.

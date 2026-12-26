@@ -32,7 +32,7 @@ Until a feature is built, its Implementation section starts with "Planned". The 
 | [file-tree](features/file-tree/file-tree.md) | Changed files as a dense tree |
 | [code-viewer](features/code-viewer/code-viewer.md) | Diff, full file, highlighting, zoom, selection, landscape |
 | [reviewed-files](features/reviewed-files/reviewed-files.md) | Reviewed/unreviewed toggle |
-| [comments](features/comments/comments.md) | View, add, edit, delete and reply |
+| [comments](features/comments/comments.md) | View, add, edit, delete, reply and resolve |
 | [review-actions](features/review-actions/review-actions.md) | Approve, decline, merge |
 | [edit-pull-request](features/edit-pull-request/edit-pull-request.md) | Edit title and description |
 | [settings](features/settings/settings.md) | Light and dark theme |

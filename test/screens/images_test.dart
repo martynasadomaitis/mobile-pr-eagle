@@ -150,6 +150,27 @@ void main() {
     await expectImage('thread_in_code');
   });
 
+  testWidgets('resolved comments', (tester) async {
+    Future<void> expectImage(String name) => expectLater(
+      find.byType(PrEagleApp),
+      matchesGoldenFile('images/$name.png'),
+    );
+
+    await openApp(tester);
+    await tapText(tester, 'Retry failed webhooks');
+    await tapText(tester, 'Comments 5');
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('Resolve').last);
+      await tester.pumpAndSettle();
+    }
+    await expectImage('comments_resolved');
+    await tapText(tester, 'backoff.ts:16');
+    await expectImage('comments_resolved_open');
+    await tapText(tester, 'Files 7');
+    await tapText(tester, 'deliver.test.ts');
+    await expectImage('resolved_in_code');
+  });
+
   testWidgets('comments with wide content', (tester) async {
     await openApp(tester);
     await tapText(tester, 'Show VAT breakdown');

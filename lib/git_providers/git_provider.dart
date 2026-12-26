@@ -57,6 +57,14 @@ abstract interface class GitProvider {
 
   Future<void> deleteComment(PullRequestId id, String commentId);
 
+  /// Marks the thread that starts with this comment as done, or opens it again.
+  /// Anyone who can see the pull request may do that.
+  Future<void> setResolved(
+    PullRequestId id,
+    String commentId, {
+    required bool isResolved,
+  });
+
   /// Gives or takes back the approval of the signed-in user.
   Future<void> setApproved(PullRequestId id, {required bool isApproved});
 

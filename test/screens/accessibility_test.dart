@@ -52,6 +52,12 @@ void main() {
       await tapTip(tester, 'Back');
       await tapText(tester, 'Comments 5');
       await check(tester);
+      await tester.tap(find.byTooltip('Resolve').first);
+      await tester.pumpAndSettle();
+      await check(tester);
+      await tester.tap(find.textContaining('Jonas L.: This also waits'));
+      await tester.pumpAndSettle();
+      await check(tester);
       await tapText(tester, 'Files 7');
       await check(tester);
       await tapText(tester, 'deliver.ts');
