@@ -31,6 +31,10 @@ abstract interface class GitProvider {
   /// For an open pull request.
   Future<MergeChecks> mergeChecks(PullRequestId id);
 
+  /// The paths of the files that conflict with the destination branch, for an
+  /// open pull request. The other branch can have given one another name.
+  Future<Set<String>> conflictingFiles(PullRequestId id);
+
   /// The files that the pull request changed up to this commit.
   Future<List<ChangedFile>> changedFiles(Revision revision);
 
@@ -46,6 +50,14 @@ abstract interface class GitProvider {
   Future<Uint8List> fileBytes(
     Revision revision,
     ChangedFile file,
+    FileSide side,
+  );
+
+  /// Any file of the repository before or after the change, also one that the
+  /// pull request did not change.
+  Future<Uint8List> repositoryFile(
+    Revision revision,
+    String path,
     FileSide side,
   );
 

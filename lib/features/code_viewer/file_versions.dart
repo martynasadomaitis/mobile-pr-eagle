@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../core/file_size.dart';
 import '../../core/markdown.dart';
 import '../../core/models.dart';
 import '../../git_providers/git_provider.dart';
@@ -35,19 +36,37 @@ final pictureProvider = FutureProvider.autoDispose.family<Picture, FileOnSide>((
 ) async {
   final (:revision, file: changed) = file.version;
   final provider = ref.watch(gitProviderProvider);
-  final bytes = await provider.fileBytes(revision, changed, file.side);
-  final size = await (changed.isSvg ? _svgSize(bytes) : _photoSize(bytes));
-  if (!changed.isSvg &&
-      size != null &&
-      size.width * size.height > _mostPixels) {
-    throw const GitException(GitFailure.tooLarge);
-  }
-  // Going back to a large one loads it again, to save memory.
-  if (ref.mounted && bytes.length < _mostKept) ref.keepAlive();
-  return (bytes: bytes, size: size);
+  final picture = await readPicture(
+    await provider.fileBytes(revision, changed, file.side),
+    isSvg: changed.isSvg,
+  );
+  if (ref.mounted && picture.isSmall) ref.keepAlive();
+  return picture;
 });
 
-const _mostKept = 1024 * 1024;
+/// Fails when showing the image would need too much memory.
+Future<Picture> readPicture(Uint8List bytes, {required bool isSvg}) async {
+  final size = await (isSvg ? _svgSize(bytes) : _photoSize(bytes));
+  if (!isSvg && size != null && size.width * size.height > _mostPixels) {
+    throw const GitException(GitFailure.tooLarge);
+  }
+  return (bytes: bytes, size: size);
+}
+
+extension PictureFacts on Picture {
+  /// Whether to keep it in memory. Going back to a large one loads it again.
+  bool get isSmall => bytes.length < 1024 * 1024;
+
+  /// Such as `160 × 80 · 438 B`.
+  String get about => [
+    if (size case final size?)
+      '${_number(size.width)} × ${_number(size.height)}',
+    fileSizeLabel(bytes.length),
+  ].join(' · ');
+
+  static String _number(double number) =>
+      number.toStringAsFixed(number == number.roundToDouble() ? 0 : 1);
+}
 
 /// Tests replace it, because they cannot wait for work in the background.
 final documentReaderProvider =
@@ -118,13 +137,18 @@ void loadVersionsAgain<T>(
   for (final side in FileSide.values) {
     final each = provider((version: version, side: side));
     if (!version.file.hasVersion(side) || !ref.read(each).hasFailed) continue;
-    if (isOutdated(ref.read(each).error)) {
-      ref
-        ..invalidate(pullRequestProvider(version.revision.id))
-        ..invalidate(changedFilesProvider(version.revision.id));
-    }
-    ref.invalidate(each);
+    loadAgain(ref, version.revision.id, each);
   }
+}
+
+/// Loads something about a pull request again that failed.
+void loadAgain<T>(WidgetRef ref, PullRequestId id, FutureProvider<T> failed) {
+  if (isOutdated(ref.read(failed).error)) {
+    ref
+      ..invalidate(pullRequestProvider(id))
+      ..invalidate(changedFilesProvider(id));
+  }
+  ref.invalidate(failed);
 }
 
 /// Whether something failed because the pull request has changed.

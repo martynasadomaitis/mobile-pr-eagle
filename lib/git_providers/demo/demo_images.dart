@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 // Small PNG images, made up for the demo.
 
@@ -42,3 +43,19 @@ final oldBanner = base64Decode(
   'k+8H0YhGNEE0ohGNAkQjmiAa0YgmiEY0QTSiEU0QjWiCaEQjmiAa0cSZV0uOMLQuWqV5AAAAAE'
   'lFTkSuQmCC',
 );
+
+/// Files that no pull request changes, by path. Documents show them.
+final unchangedFiles = <String, Uint8List>{
+  'docs/images/delivery.svg': utf8.encode(_delivery),
+};
+
+const _delivery = '''
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="96" viewBox="0 0 320 96">
+  <rect x="4" y="20" width="92" height="56" rx="10" fill="#163a4c"/>
+  <path d="M28 40h44M28 56h28" stroke="#fdfdfd" stroke-width="6" stroke-linecap="round"/>
+  <path d="M108 48h92" stroke="#5b7083" stroke-width="5" stroke-dasharray="10 8"/>
+  <path d="M196 34l20 14-20 14z" fill="#5b7083"/>
+  <circle cx="270" cy="48" r="36" fill="#ffc32d"/>
+  <path d="M254 49l12 12 22-26" fill="none" stroke="#163a4c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+''';

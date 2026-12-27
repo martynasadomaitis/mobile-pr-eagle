@@ -227,7 +227,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tapText(tester, 'Rename every icon');
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await expectImage('overview_conflicts');
     await tapText(tester, 'Files');
+    await expectImage('files_conflicts');
     Future<void> open(String file) async {
       await tester.enterText(find.byType(TextField), file);
       await tester.pumpAndSettle();
@@ -260,10 +264,11 @@ void main() {
     await back();
 
     await open('arrow.svg');
+    await expectImage('svg_image');
+    await tapText(tester, 'Diff');
     await expectImage('svg_code');
     await tester.tap(find.text('Image'));
     await waitForImages(tester);
-    await expectImage('svg_image');
     tester.view.physicalSize = landscape;
     await waitForImages(tester);
     await expectImage('svg_landscape');
@@ -282,9 +287,10 @@ void main() {
     await tester.tap(fileRow('webhooks.md'));
     await tester.pumpAndSettle();
     await tapText(tester, 'Preview');
+    await waitForImages(tester);
     await expectImage('document_portrait');
     tester.view.physicalSize = landscape;
-    await tester.pumpAndSettle();
+    await waitForImages(tester);
     await expectImage('document_landscape');
   });
 }

@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/widgets/change_counts.dart';
 import 'package:pr_eagle/app/theme.dart';
+import 'package:pr_eagle/app/widgets/action_button.dart';
 import 'package:pr_eagle/app/widgets/avatar.dart';
 import 'package:pr_eagle/app/widgets/markdown_text.dart';
 import 'package:pr_eagle/core/models.dart';
+import 'package:pr_eagle/features/review_actions/merge_screen.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
+import 'package:pr_eagle/git_providers/providers.dart';
 
 import '../support/app.dart';
 
@@ -29,6 +33,10 @@ class _FlakyProvider extends DemoGitProvider {
   );
 
   static const _offline = GitException(GitFailure.offline);
+
+  @override
+  Future<Set<String>> conflictingFiles(PullRequestId id) async =>
+      throw _offline;
 
   @override
   Future<LineCounts> lineCounts(PullRequestId id) async =>
@@ -206,7 +214,7 @@ void main() {
       expect(find.text('Ready to merge'), findsAtLeast(1));
       provider.conflicts = true;
       await tapText(tester, 'Cache exchange rates');
-      expect(find.text('Yes'), findsOne);
+      expect(find.textContaining('Yes'), findsOne);
     });
 
     testWidgets('a very long title can be read in full', (tester) async {
@@ -428,7 +436,7 @@ void main() {
       await openApp(tester);
       await openFiles(tester);
       expect(find.text('0 of 7 reviewed'), findsOne);
-      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.tap(find.byType(Checkbox).at(1));
       await tester.pumpAndSettle();
       expect(find.text('1 of 7 reviewed'), findsOne);
 
@@ -436,8 +444,8 @@ void main() {
       await tester.pumpAndSettle();
       await openFiles(tester);
       expect(find.text('1 of 7 reviewed'), findsOne);
-      expect(tester.widget<Checkbox>(find.byType(Checkbox).at(2)).value, true);
-      await tester.tap(find.byType(Checkbox).at(2));
+      expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, true);
+      await tester.tap(find.byType(Checkbox).at(1));
       await tester.pumpAndSettle();
       expect(find.text('0 of 7 reviewed'), findsOne);
     });
@@ -576,6 +584,146 @@ void main() {
         }
       });
     }
+  });
+
+  group('merge conflicts', () {
+    Future<void> openIcons(
+      WidgetTester tester, {
+      DemoGitProvider? provider,
+    }) async {
+      await openApp(tester, provider: provider);
+      final title = find.textContaining('Rename every icon');
+      await tester.dragUntilVisible(
+        title,
+        find.byType(ListView),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Rename every icon');
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+    }
+
+    ActionButton button(WidgetTester tester, String text) =>
+        tester.widget(find.widgetWithText(ActionButton, text));
+
+    testWidgets('show at their files', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openIcons(tester);
+      expect(find.text('In 3 files'), findsOne);
+      await tapText(tester, 'Files');
+      final file = find.bySemanticsLabel(
+        RegExp('Merge conflict, modified.*names.min.json', dotAll: true),
+      );
+      expect(file, findsOne);
+      expect(find.text('C'), findsOne);
+      // A closed folder has the mark of its files.
+      Future<void> toggleIcons() async {
+        await tester.tap(find.text('icons').first);
+        await tester.pumpAndSettle();
+      }
+
+      await toggleIcons();
+      expect(file, findsNothing);
+      expect(find.text('C'), findsOne);
+      await toggleIcons();
+      // Bitbucket may know a renamed file by its old name.
+      for (final name in ['Icon.tsx', 'Icon12.tsx']) {
+        await tester.enterText(find.byType(TextField), name);
+        await tester.pumpAndSettle();
+        expect(find.text('C'), findsOne, reason: name);
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('stop the merge buttons', (tester) async {
+      await openIcons(tester);
+      expect(button(tester, 'Merge').onPressed, isNull);
+      expect(button(tester, 'Approve').onPressed, isNotNull);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      // One that turns up while the user is about to merge.
+      final provider = _FlakyProvider();
+      await openApp(tester, provider: provider);
+      await tapText(tester, _webhooks);
+      expect(button(tester, 'Merge').onPressed, isNotNull);
+      await tester.tap(find.text('Merge'));
+      await tester.pumpAndSettle();
+      expect(button(tester, 'Merge into main').onPressed, isNotNull);
+      provider.conflicts = true;
+      ProviderScope.containerOf(
+        tester.element(find.byType(MergeScreen)),
+      ).invalidate(mergeChecksProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Merge conflicts'), findsOne);
+      expect(button(tester, 'Merge into main').onPressed, isNull);
+    });
+
+    testWidgets('still show when their files do not load', (tester) async {
+      await openIcons(tester, provider: _FlakyProvider()..conflicts = true);
+      expect(find.text('Yes, files unknown'), findsOne);
+      await tapText(tester, 'Files');
+      expect(find.text('assets'), findsOne);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('a folder marks everything in it as reviewed', (tester) async {
+    await openApp(tester);
+    await tapText(tester, _webhooks);
+    await tapText(tester, 'Files');
+    bool? isReviewed(String name) => tester
+        .widget<Checkbox>(
+          find.byWidgetPredicate(
+            (it) => it is Checkbox && it.semanticLabel == 'Reviewed $name',
+          ),
+        )
+        .value;
+    Future<void> tap(String name) async {
+      await tester.tap(
+        find.byWidgetPredicate(
+          (it) => it is Checkbox && it.semanticLabel == 'Reviewed $name',
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    expect(isReviewed('all files in src'), isFalse);
+    await tap('types.ts');
+    // Only some of its files.
+    expect(isReviewed('all files in src'), isNull);
+    expect(isReviewed('all files in config'), isFalse);
+
+    await tap('all files in src');
+    expect(find.text('5 files marked as reviewed.'), findsOne);
+    expect(find.text('5 of 7 reviewed'), findsOne);
+    for (final name in ['all files in webhooks', 'all files in config']) {
+      expect(isReviewed(name), isTrue);
+    }
+    expect(isReviewed('webhooks.md'), isFalse);
+
+    // Undo gives back what was there, also after leaving.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Undo');
+    await tapText(tester, _webhooks);
+    await tapText(tester, 'Files');
+    expect(find.text('1 of 7 reviewed'), findsOne);
+    expect(isReviewed('types.ts'), isTrue);
+
+    await tap('all files in webhooks');
+    await tap('all files in webhooks');
+    expect(find.text('4 files marked as not reviewed.'), findsOne);
+    expect(find.text('0 of 7 reviewed'), findsOne);
+
+    // The message waits for the one with Undo.
+    storage.isFull = true;
+    await tap('all files in src');
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('could not be saved'), findsOne);
+    expect(isReviewed('all files in src'), isFalse);
   });
 
   testWidgets('the toolbar and the file search hide while scrolling down', (

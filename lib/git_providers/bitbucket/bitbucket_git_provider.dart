@@ -147,6 +147,12 @@ class BitbucketGitProvider implements GitProvider {
   }
 
   @override
+  Future<Set<String>> conflictingFiles(PullRequestId id) async => {
+    for (final conflict in await _api.list(_url(id, ['conflicts'])))
+      ?conflict['path'] as String?,
+  };
+
+  @override
   Future<LineCounts> lineCounts(PullRequestId id) async {
     final files = await _diffStat(await _compare(id), [
       'values.lines_added',
@@ -254,6 +260,25 @@ class BitbucketGitProvider implements GitProvider {
   ) async => _api.bytes(await _addressOf(revision, file, side));
 
   @override
+  Future<Uint8List> repositoryFile(
+    Revision revision,
+    String path,
+    FileSide side,
+  ) async {
+    if (side == FileSide.now) {
+      return _api.bytes((await _comparisonOf(revision)).sourceFile(path));
+    }
+    // Any changed file tells at which commit the old ones are.
+    final known = (await _filesOf(revision)).oldAddresses.values.firstOrNull;
+    if (known == null) throw const GitException(GitFailure.notFound);
+    return _api.bytes(
+      known.replace(
+        pathSegments: [...known.pathSegments.take(6), ...path.split('/')],
+      ),
+    );
+  }
+
+  @override
   Future<int> fileSize(
     Revision revision,
     ChangedFile file,
@@ -275,21 +300,17 @@ class BitbucketGitProvider implements GitProvider {
     if (!file.hasVersion(side)) throw const GitException(GitFailure.notFound);
     if (side == FileSide.old) {
       // The commit where the branches parted. Nothing else tells which it is.
-      final loaded = _files;
-      final files = loaded != null && loaded.revision == revision
-          ? loaded
-          : await _loadFiles(revision);
-      return files.oldAddresses[file.path] ??
+      return (await _filesOf(revision)).oldAddresses[file.path] ??
           (throw const GitException(GitFailure.notFound));
     }
-    final comparison = await _comparisonOf(revision);
-    return BitbucketApi.url([
-      'repositories',
-      ...comparison.sourceRepository.split('/'),
-      'src',
-      comparison.sourceCommit,
-      ...file.path.split('/'),
-    ]);
+    return (await _comparisonOf(revision)).sourceFile(file.path);
+  }
+
+  Future<_Files> _filesOf(Revision revision) async {
+    final loaded = _files;
+    return loaded != null && loaded.revision == revision
+        ? loaded
+        : await _loadFiles(revision);
   }
 
   Future<_Comparison> _comparisonOf(Revision revision) async {
@@ -518,6 +539,15 @@ extension type _Comparison(Uri _address) {
       _address.pathSegments.skip(5).join('/').split('\r').first;
   String get sourceRepository => _source.split(':').first;
   String get sourceCommit => _source.split(':').last;
+
+  /// Where a file of the source branch is.
+  Uri sourceFile(String path) => BitbucketApi.url([
+    'repositories',
+    ...sourceRepository.split('/'),
+    'src',
+    sourceCommit,
+    ...path.split('/'),
+  ]);
 
   /// [what] is `diffstat` or `diff`.
   Uri url(String what, [Json? query]) {

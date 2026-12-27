@@ -39,6 +39,30 @@ void main() {
     );
   });
 
+  test('a folder knows every file in it', () {
+    final folders = {
+      for (final row in buildFileTree(
+        [
+          for (final path in ['a/x/1.ts', 'a/y/z/2.ts', 'a/3.ts', 'b/4.ts'])
+            ChangedFile(
+              path: path,
+              change: FileChange.modified,
+              fingerprint: '',
+            ),
+        ],
+        collapsed: {'a/x'},
+      ))
+        if (row is FolderRow)
+          row.path: {for (final file in row.files) file.name},
+    };
+    expect(folders, {
+      'a': {'1.ts', '2.ts', '3.ts'},
+      'a/x': {'1.ts'},
+      'a/y/z': {'2.ts'},
+      'b': {'4.ts'},
+    });
+  });
+
   test('hides what is inside a collapsed folder', () {
     const paths = ['a/x/1.ts', 'a/y/2.ts', 'b/x/3.ts'];
     expect(rows(paths, collapsed: {'a/x', 'b/x'}), [

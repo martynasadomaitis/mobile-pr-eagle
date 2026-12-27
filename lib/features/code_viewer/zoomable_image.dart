@@ -48,9 +48,6 @@ class ZoomableImage extends StatefulWidget {
 }
 
 class _ZoomableImageState extends State<ZoomableImage> {
-  /// In pixels. The memory for more could run out.
-  static const _longestSide = 3000;
-
   final _zoom = TransformationController();
 
   /// The place for the image and its size there, without zoom.
@@ -125,7 +122,10 @@ class _ZoomableImageState extends State<ZoomableImage> {
                 label: widget.label,
                 onTap: widget.onTap,
                 onTapHint: widget.tapHint,
-                child: SizedBox.fromSize(size: image, child: _image(size)),
+                child: SizedBox.fromSize(
+                  size: image,
+                  child: PictureImage(widget.picture, isSvg: widget.isSvg),
+                ),
               ),
             ),
           ),
@@ -133,18 +133,33 @@ class _ZoomableImageState extends State<ZoomableImage> {
       );
     },
   );
+}
+
+/// An image that fills its place.
+class PictureImage extends StatelessWidget {
+  const PictureImage(
+    this.picture, {
+    super.key,
+    required this.isSvg,
+    this.longestSide = 3000,
+  });
+
+  /// Has a size.
+  final Picture picture;
+  final bool isSvg;
+
+  /// In pixels. A larger image is made smaller, or the memory could run out.
+  final double longestSide;
 
   /// White where the image is transparent, also in the dark theme, because most
   /// images are made for a light one.
-  Widget _image(Size size) => ColoredBox(
+  @override
+  Widget build(BuildContext context) => ColoredBox(
     color: Colors.white,
-    child: widget.isSvg
-        ? SvgPicture(
-            svgLoader(widget.picture.bytes),
-            excludeFromSemantics: true,
-          )
+    child: isSvg
+        ? SvgPicture(svgLoader(picture.bytes), excludeFromSemantics: true)
         : Image(
-            image: _photo(size),
+            image: _photo(picture.size!),
             fit: BoxFit.fill,
             filterQuality: FilterQuality.medium,
             excludeFromSemantics: true,
@@ -153,8 +168,8 @@ class _ZoomableImageState extends State<ZoomableImage> {
   );
 
   ImageProvider _photo(Size size) {
-    final image = MemoryImage(widget.picture.bytes);
-    final shrink = _longestSide / size.longestSide;
+    final image = MemoryImage(picture.bytes);
+    final shrink = longestSide / size.longestSide;
     if (shrink >= 1) return image;
     // Not less than a pixel, for the shorter side of a very thin image.
     return ResizeImage(

@@ -507,6 +507,17 @@ void main() {
         site.requests.last,
         'GET /repositories/rasa/fork/src/c0ffee482/${file.path}',
       );
+      // Also one that did not change. The old ones are where the branches
+      // parted.
+      for (final (side, address) in [
+        (FileSide.now, 'rasa/fork/src/c0ffee482'),
+        (FileSide.old, 'acme-pay/billing-api/src/ba5e482'),
+      ]) {
+        await provider
+            .repositoryFile(revision, 'docs/a b.png', side)
+            .then((_) {}, onError: (_) {});
+        expect(site.requests.last, 'GET /repositories/$address/docs/a%20b.png');
+      }
     });
 
     test('have their own diffs when all together are too large', () async {

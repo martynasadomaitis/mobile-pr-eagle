@@ -274,10 +274,14 @@ class _Checks extends ConsumerWidget {
       'Merge conflicts',
       status: switch (checks.value) {
         null => null,
-        MergeChecks(hasConflicts: true) => _Status(
-          'Yes',
-          context.colors.removed,
-        ),
+        MergeChecks(hasConflicts: true) => _Status(switch (ref.watch(
+          conflictingFilesProvider(pullRequest.id),
+        )) {
+          AsyncValue(hasFailed: true) => 'Yes, files unknown',
+          AsyncValue(value: Set(:final length)) when length > 0 =>
+            length == 1 ? 'In 1 file' : 'In $length files',
+          _ => 'Yes',
+        }, context.colors.removed),
         MergeChecks(hasConflicts: false) => _Status(
           'None',
           context.colors.added,

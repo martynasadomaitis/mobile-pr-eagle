@@ -97,6 +97,15 @@ class FakeBitbucket {
           repository: name,
           number: int.parse(rest.first),
         ), rest.skip(1).toList());
+      case ['repositories', _, _, 'file-conflicts', ...]:
+        return _page(request, [
+          for (final path in await demo.conflictingFiles(_revision(query).id))
+            {
+              'path': path,
+              'scenario': 'content',
+              'message': 'File modified in both source and destination',
+            },
+        ]);
       case ['repositories', _, _, 'diffstat', ...]:
         final revision = _revision(query);
         return _page(request, [
@@ -119,13 +128,13 @@ class FakeBitbucket {
       case ['repositories', final a, final b, 'src', final commit, ...final p]:
         final path = p.join('/');
         final isOld = commit.startsWith(_oldCommit);
+        final side = isOld ? FileSide.old : FileSide.now;
         for (final each in await demo.pullRequests(PullRequestTab.all)) {
           final wanted = isOld ? '$_oldCommit${each.id.number}' : each.commit;
           if (each.id.repository != '$a/$b' || wanted != commit) continue;
           for (final file in await demo.changedFiles(each.revision)) {
             final now = isOld ? file.oldPath ?? file.path : file.path;
             if (now != path) continue;
-            final side = isOld ? FileSide.old : FileSide.now;
             if (query['format'] == 'meta') {
               return _json({
                 'size': await demo.fileSize(each.revision, file, side),
@@ -136,6 +145,10 @@ class FakeBitbucket {
               200,
             );
           }
+          return http.Response.bytes(
+            await demo.repositoryFile(each.revision, path, side),
+            200,
+          );
         }
     }
     throw const GitException(GitFailure.notFound);
@@ -181,7 +194,7 @@ class FakeBitbucket {
               'observed': {'approval_count': now.approvals},
             },
         ]);
-      case ('GET', ['diffstat']):
+      case ('GET', [('diffstat' || 'conflicts') && final what]):
         final commits = '${id.repository}:${now.commit}\rd35717a71074';
         return http.Response(
           '',
@@ -189,7 +202,8 @@ class FakeBitbucket {
           headers: {
             'location':
                 'https://api.bitbucket.org/2.0/repositories/${id.repository}'
-                '/diffstat/${commits.replaceAll('\r', '%0D')}'
+                '/${what == 'conflicts' ? 'file-conflicts' : what}'
+                '/${commits.replaceAll('\r', '%0D')}'
                 '?from_pullrequest_id=${id.number}&topic=true',
           },
         );

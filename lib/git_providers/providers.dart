@@ -76,6 +76,21 @@ final mergeChecksProvider = FutureProvider.family<MergeChecks, PullRequestId>(
   (ref, id) => ref.watch(gitProviderProvider).mergeChecks(id),
 );
 
+/// The paths of the files with merge conflicts. Asks for them only when there
+/// are any.
+final conflictingFilesProvider = FutureProvider.autoDispose
+    .family<Set<String>, PullRequestId>((ref, id) async {
+      final provider = ref.watch(gitProviderProvider);
+      final pullRequest = await ref.watch(pullRequestProvider(id).future);
+      if (!ref.mounted || pullRequest.state != PullRequestState.open) {
+        return const {};
+      }
+      final checks = await ref.watch(mergeChecksProvider(id).future);
+      return checks.hasConflicts ?? false
+          ? provider.conflictingFiles(id)
+          : const {};
+    });
+
 /// The files at the commit that [pullRequestProvider] has, so that nobody
 /// marks a version as reviewed that the viewer did not show. Refresh that one to
 /// load these again.

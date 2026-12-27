@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pr_eagle/app/router.dart';
 import 'package:pr_eagle/app/widgets/sideways.dart';
 import 'package:pr_eagle/app/widgets/toolbar.dart';
@@ -13,9 +14,10 @@ import 'package:pr_eagle/features/code_viewer/code_document.dart';
 import 'package:pr_eagle/features/code_viewer/code_toolbar.dart';
 import 'package:pr_eagle/features/code_viewer/code_view.dart';
 import 'package:pr_eagle/features/code_viewer/file_viewer_screen.dart';
+import 'package:pr_eagle/features/code_viewer/image_screen.dart';
+import 'package:pr_eagle/features/code_viewer/markdown_comparison.dart';
 import 'package:pr_eagle/features/code_viewer/gap_row.dart';
 import 'package:pr_eagle/features/code_viewer/image_comparison.dart';
-import 'package:pr_eagle/features/code_viewer/image_screen.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/demo/demo_images.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
@@ -45,6 +47,15 @@ class _ChangingProvider extends DemoGitProvider {
   (String, String)? documents;
   bool bytesAreTooLarge = false;
 
+  /// Other files of the repository, by path, before and after the change.
+  Map<String, (Uint8List?, Uint8List?)>? repository;
+
+  /// Every file that was asked for, such as `now a/b.png`.
+  final repositoryRequests = <String>[];
+
+  /// Changed files besides the usual ones.
+  List<ChangedFile> alsoChanged = const [];
+
   /// Whether Git takes every file for binary.
   bool isBinary = false;
 
@@ -59,6 +70,22 @@ class _ChangingProvider extends DemoGitProvider {
       return utf8.encode(side == FileSide.old ? old : now);
     }
     return bytes ?? await super.fileBytes(revision, file, side);
+  }
+
+  @override
+  Future<Uint8List> repositoryFile(
+    Revision revision,
+    String path,
+    FileSide side,
+  ) async {
+    final repository = this.repository;
+    if (repository == null) return super.repositoryFile(revision, path, side);
+    repositoryRequests.add('${side.name} $path');
+    if (contentFailure case final failure?) throw GitException(failure);
+    await Future<void>.delayed(contentDelay);
+    final (old, now) = repository[path] ?? (null, null);
+    return (side == FileSide.old ? old : now) ??
+        (throw const GitException(GitFailure.notFound));
   }
 
   @override
@@ -93,6 +120,7 @@ class _ChangingProvider extends DemoGitProvider {
         isBinary: isBinary || file.isBinary,
         fingerprint: '${file.fingerprint} ${commit ?? ''}',
       ),
+    ...alsoChanged,
   ];
 
   @override
@@ -431,7 +459,13 @@ void main() {
   });
 
   testWidgets('a rename has no unchanged lines to show', (tester) async {
-    await openFile(tester, 'trash.svg', pullRequest: 'Rename every icon');
+    await openFile(
+      tester,
+      'trash.svg',
+      pullRequest: 'Rename every icon',
+      isImage: true,
+    );
+    await tapText(tester, 'Diff');
     expect(find.byTooltip('Show all unchanged lines'), findsNothing);
   });
 
@@ -584,6 +618,10 @@ void main() {
       await tester.pumpAndSettle();
       // The middle of a very long name is not on screen.
       await tester.tapAt(tester.getTopLeft(fileRow(file)) + const Offset(5, 5));
+      if (file == 'trash.svg') {
+        await waitForImages(tester);
+        await tapText(tester, 'Diff');
+      }
       await tester.pumpAndSettle();
       expect(find.text(message), findsOne);
       expect(find.byType(CodeView), findsNothing);
@@ -710,7 +748,9 @@ void main() {
       'trash.svg',
       pullRequest: 'Rename every icon',
       provider: provider,
+      isImage: true,
     );
+    await tapText(tester, 'Diff');
     expect(find.textContaining('Only the name changed'), findsOne);
     await tapText(tester, 'Full');
     expect(find.text('This is not a text file.'), findsOne);
@@ -856,7 +896,9 @@ void main() {
       pullRequest: 'Rename every icon',
       size: const Size(640, 360),
       textScale: 1.3,
+      isImage: true,
     );
+    await tapText(tester, 'Split');
     final a = await tester.startGesture(const Offset(200, 150));
     final b = await tester.startGesture(const Offset(200, 200), pointer: 9);
     await b.moveBy(const Offset(0, 50));
@@ -1110,26 +1152,55 @@ void main() {
       expect(find.textContaining('360 × 90 · 729 B'), findsOne);
     });
 
-    testWidgets('an SVG file shows as code or as an image', (tester) async {
-      await openFile(tester, 'arrow.svg', pullRequest: icons);
-      expect(code(tester).lines, isNotEmpty);
-      await tester.tap(find.text('Image'));
-      await waitForImages(tester);
+    testWidgets('an SVG file opens as an image, and also shows as code', (
+      tester,
+    ) async {
+      await openFile(tester, 'arrow.svg', pullRequest: icons, isImage: true);
       expect(find.byType(CodeView), findsNothing);
       expect(find.bySemanticsLabel('Old image'), findsOne);
       expect(find.textContaining('48 × 48'), findsNWidgets(2));
 
-      // The next one opens as an image too, but not a file without one.
-      await tester.tap(find.byTooltip('Next file'));
-      await waitForImages(tester);
+      // The next one does too, but not a file without an image.
+      Future<void> go(String tip) async {
+        await tester.tap(find.byTooltip(tip));
+        await waitForImages(tester);
+      }
+
+      await go('Next file');
       expect(find.text('names.min.json'), findsOne);
       expect(find.text('Image'), findsNothing);
-      await tester.tap(find.byTooltip('Next file'));
-      await waitForImages(tester);
+      await go('Next file');
       expect(find.text('trash.svg'), findsOne);
       expect(find.bySemanticsLabel('New image'), findsOne);
+
+      // The code stays chosen for other SVG files, and only for them.
       await tapText(tester, 'Full');
       expect(code(tester).lines, hasLength(3));
+      await go('Previous file');
+      expect(find.byTooltip('Wrap long lines'), findsOne);
+      await go('Previous file');
+      expect(find.text('arrow.svg'), findsOne);
+      expect(code(tester).tintChanges, isFalse);
+      await tapText(tester, 'Diff');
+      await go('Next file');
+      await go('Next file');
+      expect(find.textContaining('Only the name changed'), findsOne);
+    });
+
+    testWidgets('an SVG file opens as code at a comment', (tester) async {
+      await openApp(tester);
+      GoRouter.of(tester.element(find.byType(Scaffold))).push(
+        filePath(
+          (repository: 'acme-pay/design-system', number: 1204),
+          'assets/icons/arrow.svg',
+          thread: '1',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CodeView), findsOne);
+      await tester.tap(find.text('Image'));
+      await waitForImages(tester);
+      expect(find.byType(CodeView), findsNothing);
     });
 
     for (final file in ['logo.png', 'arrow.svg']) {
@@ -1141,10 +1212,6 @@ void main() {
           provider: _ChangingProvider()..bytes = Uint8List(2048),
           isImage: true,
         );
-        if (file == 'arrow.svg') {
-          await tester.tap(find.text('Image'));
-          await waitForImages(tester);
-        }
         expect(find.text('This image cannot be shown.'), findsNWidgets(2));
         expect(find.textContaining('2 KB · Same size'), findsOne);
       });
@@ -1173,9 +1240,8 @@ void main() {
         pullRequest: icons,
         provider: _ChangingProvider()
           ..bytes = Uint8List.fromList(drawing.codeUnits),
+        isImage: true,
       );
-      await tester.tap(find.text('Image'));
-      await waitForImages(tester);
       expect(find.text('This image cannot be shown.'), findsNWidgets(2));
       expect(find.textContaining('Infinity'), findsNothing);
     });
@@ -1621,6 +1687,187 @@ void main() {
       await tester.dragFrom(Offset(300, y), const Offset(122, 0));
       await tester.pumpAndSettle();
       expect(placeOf(tester, 'old').width, 422);
+    });
+
+    group('images', () {
+      Finder imageOf(String name) => find.descendant(
+        of: find.byType(MarkdownComparison),
+        matching: find.bySemanticsLabel(name),
+      );
+
+      /// [images] are in the folder of the document.
+      Future<_ChangingProvider> openImages(
+        WidgetTester tester, {
+        required String old,
+        required String now,
+        Map<String, (Uint8List?, Uint8List?)> images = const {},
+        List<ChangedFile> alsoChanged = const [],
+        GitFailure? failure,
+      }) async {
+        final provider = _ChangingProvider(contentFailure: failure)
+          ..documents = (old, now)
+          ..alsoChanged = alsoChanged
+          ..repository = {
+            for (final MapEntry(:key, :value) in images.entries)
+              'docs/$key': value,
+          };
+        await openFile(tester, 'webhooks.md', provider: provider);
+        await tapText(tester, 'Preview');
+        await waitForImages(tester);
+        return provider;
+      }
+
+      testWidgets('show, and open on the whole screen', (tester) async {
+        final provider = await openImages(
+          tester,
+          old: 'old\n\n![A logo](logo.png)',
+          now: 'new\n\n![A logo](logo.png)',
+          images: {'logo.png': (newLogo, newLogo)},
+        );
+        expect(tester.getSize(imageOf('A logo')), const Size(240, 120));
+        await turnTo(tester, landscape);
+        await waitForImages(tester);
+        expect(imageOf('A logo'), findsNWidgets(2));
+        // An image that did not change loads once.
+        expect(provider.repositoryRequests, ['now docs/logo.png']);
+
+        await tester.tap(imageOf('A logo').first);
+        await tester.pumpAndSettle();
+        expect(find.byType(ImageScreen), findsOne);
+        expect(find.text('A logo'), findsOne);
+        expect(find.text('240 × 120 · 524 B'), findsOne);
+      });
+
+      testWidgets('get smaller to fit, also in a table and a list', (
+        tester,
+      ) async {
+        await openImages(
+          tester,
+          old: '',
+          now:
+              '![a](logo.png)\n\n- ![b](logo.png)\n\n> ![c](logo.png)\n\n'
+              '| x | y |\n|---|---|\n| ![d](logo.png) | ![e](logo.png) |',
+          images: {'logo.png': (null, newLogo)},
+        );
+        tester.view.physicalSize = const Size(200, 600);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final size = tester.getSize(imageOf('a'));
+        expect(size.width, 172);
+        expect(size.height, closeTo(86, 0.1));
+        for (final name in ['b', 'c']) {
+          final size = tester.getSize(imageOf(name));
+          expect(size.width, lessThan(172));
+          expect(size.width / size.height, closeTo(2, 0.01));
+        }
+        // The table scrolls sideways.
+        expect(tester.getSize(imageOf('d')).width, 200);
+      });
+
+      testWidgets('one that changed counts as a change', (tester) async {
+        await openImages(
+          tester,
+          old: '![A logo](logo.png)',
+          now: '![A logo](logo.png)',
+          images: {'logo.png': (oldLogo, newLogo)},
+          alsoChanged: const [
+            ChangedFile(
+              path: 'docs/logo.png',
+              change: FileChange.modified,
+              fingerprint: 'logo',
+              isBinary: true,
+            ),
+          ],
+        );
+        expect(imageOf('A logo'), findsNWidgets(2));
+        expect(tester.getSize(imageOf('A logo').first).width, 160);
+        expect(tester.getSize(imageOf('A logo').last).width, 240);
+        expect(find.bySemanticsLabel(RegExp('Removed:')), findsOne);
+      });
+
+      testWidgets('of a deleted document are the old ones', (tester) async {
+        final provider = _ChangingProvider()
+          ..documents = ('![A logo](logo.png)', '')
+          ..repository = {'docs/logo.png': (oldLogo, null)}
+          ..alsoChanged = const [
+            ChangedFile(
+              path: 'docs/logo.png',
+              change: FileChange.deleted,
+              fingerprint: 'logo',
+              isBinary: true,
+            ),
+            ChangedFile(
+              path: 'docs/gone.md',
+              change: FileChange.deleted,
+              fingerprint: 'gone',
+            ),
+          ];
+        await openFile(tester, 'gone.md', provider: provider);
+        await tapText(tester, 'Preview');
+        await waitForImages(tester);
+        expect(tester.getSize(imageOf('A logo')).width, 160);
+      });
+
+      testWidgets('say why they do not show', (tester) async {
+        final provider = await openImages(
+          tester,
+          old: '',
+          now:
+              '![a](https://example.com/a.png)\n\n![b](none.png)\n\n'
+              '![](../none.png)\n\n![d](text.png)',
+          images: {'text.png': (null, utf8.encode('text'))},
+        );
+        for (final note in [
+          '[image: a]',
+          '[image not found: b]',
+          '[image not found: none.png]',
+          '[image cannot be shown: d]',
+        ]) {
+          expect(find.text(note), findsOne);
+        }
+        expect(provider.repositoryRequests, hasLength(3));
+      });
+
+      testWidgets('can load again', (tester) async {
+        final provider = await openImages(
+          tester,
+          old: '',
+          now: '![a](logo.png)',
+          images: {'logo.png': (null, newLogo)},
+          failure: GitFailure.offline,
+        );
+        provider.contentFailure = null;
+        await tapText(tester, 'tap to try again');
+        await waitForImages(tester);
+        expect(imageOf('a'), findsOne);
+      });
+
+      testWidgets('do not move what is on screen when they load', (
+        tester,
+      ) async {
+        final provider = _ChangingProvider()
+          ..contentDelay = const Duration(seconds: 2)
+          ..repository = {'docs/logo.png': (newLogo, newLogo)};
+        final document = [
+          '![a](logo.png)',
+          for (var i = 0; i < 60; i++) 'Paragraph $i',
+        ].join('\n\n');
+        provider.documents = (document, document);
+        await openFile(tester, 'webhooks.md', provider: provider);
+        await tapText(tester, 'Preview');
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+        await tester.pump();
+        final text = find.text('Paragraph 8', findRichText: true);
+        final before = tester.getTopLeft(text).dy;
+        await tester.pump(const Duration(seconds: 3));
+        await waitForImages(tester);
+        expect(tester.getTopLeft(text).dy, closeTo(before, 0.1));
+        // It is there after scrolling back.
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, 500));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(imageOf('a')).height, 120);
+        expect(tester.getTopLeft(imageOf('a')).dy, inInclusiveRange(80, 110));
+      });
     });
 
     testWidgets('an empty one says so', (tester) async {

@@ -5,6 +5,8 @@
 - Show the changed files as a tree.
 - The tree must be dense, without wide gaps.
 - When some names do not fit, the whole tree scrolls sideways.
+- Files with merge conflicts have a yellow "C".
+- A folder can be marked as reviewed, which marks all files in it.
 
 ## Implementation
 
@@ -16,6 +18,8 @@ Built.
 - Folders and names move together when the tree scrolls sideways. The comment counts, line counts and checkboxes stay in view at the right. A scrollbar at the bottom shows when there is more to see. Each row tells how much of it does not fit once it is laid out (`SidewaysPart`), so a long name further down counts only after scrolling to it. `StickyLeft` keeps the list itself in place. Changing the search goes back to the start of the names.
 - Tapping a file opens it in the [code viewer](../code-viewer/code-viewer.md).
 - Each file row shows change type, name, comment count, lines added and removed, and a reviewed checkbox.
+- The "C" takes the place of the letter for the type of change. A closed folder has it too when a file in it has a conflict. `conflictingFilesProvider` asks for these files only when the pull request has conflicts. Bitbucket lists them at `/pullrequests/{id}/conflicts`, and a renamed file counts by either name. If they cannot load, the overview says "Yes, files unknown", and pulling down tries again.
+- The checkbox of a folder has a line when only some of its files are reviewed. Marking them is described in [reviewed files](../reviewed-files/reviewed-files.md).
 - The header shows a file search and the reviewed count. While searching, matches appear as a flat list with their folders. The header hides with the toolbar while scrolling down, and changing the search goes back to the top. On a phone held sideways, the toolbar is not there while the keyboard is open.
 - Data comes from the pull request's `diffstat`, for the commit that the overview shows. If there is a newer one, the app asks to load again. Renamed files show their old name too.
 - Pulling down loads the pull request and its files again, so the list and the code viewer always belong to the same commit.

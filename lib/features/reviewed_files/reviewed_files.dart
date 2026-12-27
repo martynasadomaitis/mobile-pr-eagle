@@ -41,14 +41,33 @@ class ReviewedFiles extends AsyncNotifier<ReviewedMarks> {
   }
 
   /// Throws when the mark could not be saved.
-  Future<void> toggle(ChangedFile file) async {
+  Future<void> toggle(ChangedFile file) =>
+      _change([file], (file, marks) => !marks.contains(file));
+
+  /// Marks all [files], or removes their marks. Returns the marks before that,
+  /// for [restore]. Throws when it could not be saved.
+  Future<ReviewedMarks> setAll(
+    List<ChangedFile> files, {
+    required bool isReviewed,
+  }) => _change(files, (_, _) => isReviewed);
+
+  /// Gives [files] the marks that they had [before].
+  Future<void> restore(List<ChangedFile> files, ReviewedMarks before) =>
+      _change(files, (file, _) => before.contains(file));
+
+  Future<ReviewedMarks> _change(
+    List<ChangedFile> files,
+    bool Function(ChangedFile file, ReviewedMarks marks) isReviewed,
+  ) async {
     await future;
     // Another file may have been marked while waiting.
     final marks = state.requireValue;
     final changed = {...marks.fingerprints};
-    marks.contains(file)
-        ? changed.remove(file.path)
-        : changed[file.path] = file.fingerprint;
+    for (final file in files) {
+      isReviewed(file, marks)
+          ? changed[file.path] = file.fingerprint
+          : changed.remove(file.path);
+    }
     state = AsyncData(ReviewedMarks(changed));
     try {
       await _save(changed);
@@ -57,6 +76,7 @@ class ReviewedFiles extends AsyncNotifier<ReviewedMarks> {
       if (ref.mounted) ref.invalidateSelf();
       rethrow;
     }
+    return marks;
   }
 
   Future<void> _save(Map<String, String> marks) => marks.isEmpty

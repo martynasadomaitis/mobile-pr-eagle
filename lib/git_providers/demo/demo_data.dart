@@ -15,7 +15,7 @@ class DemoPullRequest {
     this.files = const [],
     this.builds = const [BuildResult('Build #1907', BuildState.passed)],
     this.approvalsNeeded = 2,
-    this.hasConflicts = false,
+    this.conflicts = const {},
     this.comments = generatedComments,
   });
 
@@ -23,7 +23,10 @@ class DemoPullRequest {
   final List<DemoFile> files;
   final List<BuildResult> builds;
   final int? approvalsNeeded;
-  final bool hasConflicts;
+
+  /// The paths of files that conflict with the destination branch.
+  final Set<String> conflicts;
+  bool get hasConflicts => conflicts.isNotEmpty;
 
   /// Finds places for comments, which takes a while in a long file.
   final List<Comment> Function(List<DemoFile> files, DateTime now) comments;
@@ -324,7 +327,12 @@ const byRate = groupBy(lines, (line) => line.vatRate);
           generatedFile('src/icons/generated/Icon$i.tsx', i % 7 + 1, i % 3),
       ],
       builds: const [],
-      hasConflicts: true,
+      conflicts: const {
+        'assets/icons/names.min.json',
+        // Its name before the change.
+        'src/icons/old/Icon.tsx',
+        'src/icons/generated/Icon12.tsx',
+      },
     ),
     DemoPullRequest(
       approvalsNeeded: 0,

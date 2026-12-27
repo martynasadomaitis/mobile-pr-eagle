@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -94,6 +95,11 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
     final reviewedCount = reviewed == null
         ? 0
         : files.where(reviewed.contains).length;
+    final conflicts =
+        ref.watch(conflictingFilesProvider(widget.id)).current ??
+        const <String>{};
+    bool hasConflict(ChangedFile file) =>
+        conflicts.contains(file.path) || conflicts.contains(file.oldPath);
     final query = _query.trim().toLowerCase();
     final rows = query.isEmpty
         ? buildFileTree(files, collapsed: _collapsed)
@@ -157,6 +163,13 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
                     scroll: _sideways,
                     onOverflow: (by) => _onOverflow(keyOf(row), by),
                     isOpen: !_collapsed.contains(row.path),
+                    hasConflict: row.files.any(hasConflict),
+                    isReviewed: _reviewedOf(row, reviewed),
+                    onReviewed: reviewed == null
+                        ? null
+                        : () => unawaited(
+                            toggleFolderReviewed(context, widget.id, row.files),
+                          ),
                     onTap: () => setState(() {
                       if (!_collapsed.remove(row.path)) {
                         _collapsed.add(row.path);
@@ -171,6 +184,7 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
                     depth: query.isEmpty ? row.depth : 0,
                     showFolder: query.isNotEmpty,
                     commentCount: comments[row.file.path] ?? 0,
+                    hasConflict: hasConflict(row.file),
                     isReviewed: reviewed?.contains(row.file) ?? false,
                     onReviewed: reviewed == null
                         ? null
@@ -202,6 +216,12 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
         ),
       ],
     );
+  }
+
+  /// Null when only some of its files are reviewed.
+  static bool? _reviewedOf(FolderRow folder, ReviewedMarks? marks) {
+    if (marks == null || !folder.files.any(marks.contains)) return false;
+    return folder.files.every(marks.contains) ? true : null;
   }
 
   void _search(String query) {
@@ -337,6 +357,9 @@ class _FolderTile extends StatelessWidget {
     required this.scroll,
     required this.onOverflow,
     required this.isOpen,
+    required this.hasConflict,
+    required this.isReviewed,
+    required this.onReviewed,
     required this.onTap,
   });
 
@@ -344,37 +367,103 @@ class _FolderTile extends StatelessWidget {
   final ScrollController scroll;
   final ValueChanged<double> onOverflow;
   final bool isOpen;
+
+  /// Whether a file in it has one.
+  final bool hasConflict;
+
+  /// Null when only some of its files are.
+  final bool? isReviewed;
+  final VoidCallback? onReviewed;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    expanded: isOpen,
-    child: InkWell(
-      onTap: onTap,
-      child: SidewaysPart(
-        scroll: scroll,
-        onOverflow: onOverflow,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            SizedBox(width: _indent(row.depth) - 4),
-            Icon(
-              isOpen ? Icons.expand_more : Icons.chevron_right,
-              size: 15,
-              color: context.colors.mutedInk,
-            ),
-            Icon(Icons.folder, size: 15, color: context.colors.outline),
-            Text(
-              row.name,
-              maxLines: 1,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(width: 10),
-          ],
+  Widget build(BuildContext context) => _WithCheckbox(
+    name: 'all files in ${row.name}',
+    isReviewed: isReviewed,
+    onReviewed: onReviewed,
+    child: Semantics(
+      button: true,
+      expanded: isOpen,
+      child: InkWell(
+        onTap: onTap,
+        child: SidewaysPart(
+          scroll: scroll,
+          onOverflow: onOverflow,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              SizedBox(width: _indent(row.depth) - 4),
+              Icon(
+                isOpen ? Icons.expand_more : Icons.chevron_right,
+                size: 15,
+                color: context.colors.mutedInk,
+              ),
+              Icon(Icons.folder, size: 15, color: context.colors.outline),
+              Text(
+                row.name,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: isReviewed ?? false ? context.colors.mutedInk : null,
+                ),
+              ),
+              // The files themselves tell it while they show.
+              if (hasConflict && !isOpen) ...const [
+                SizedBox(width: 3),
+                _ConflictBadge('Merge conflicts'),
+              ],
+              const SizedBox(width: 10),
+            ],
+          ),
         ),
       ),
+    ),
+  );
+}
+
+/// A row with a checkbox at the right that tells whether it is reviewed.
+class _WithCheckbox extends StatelessWidget {
+  const _WithCheckbox({
+    required this.name,
+    required this.isReviewed,
+    required this.onReviewed,
+    required this.child,
+  });
+
+  /// Of what is reviewed, for a screen reader.
+  final String name;
+
+  /// Null for something in between.
+  final bool? isReviewed;
+  final VoidCallback? onReviewed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 4),
+    child: Row(
+      children: [
+        Expanded(child: child),
+        SizedBox(
+          width: 40,
+          // Its own target for a screen reader, apart from the row.
+          child: Semantics(
+            container: true,
+            child: Checkbox(
+              tristate: true,
+              value: isReviewed,
+              onChanged: onReviewed == null ? null : (_) => onReviewed!(),
+              semanticLabel: 'Reviewed $name',
+              activeColor: context.colors.ink,
+              checkColor: context.colors.surface,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -387,6 +476,7 @@ class _FileTile extends StatelessWidget {
     required this.depth,
     required this.showFolder,
     required this.commentCount,
+    required this.hasConflict,
     required this.isReviewed,
     required this.onReviewed,
     required this.onOpen,
@@ -398,40 +488,21 @@ class _FileTile extends StatelessWidget {
   final int depth;
   final bool showFolder;
   final int commentCount;
+  final bool hasConflict;
   final bool isReviewed;
   final VoidCallback? onReviewed;
   final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: 4),
-    child: Row(
-      children: [
-        Expanded(
-          child: MergeSemantics(
-            child: Semantics(
-              button: true,
-              child: InkWell(onTap: onOpen, child: _content(context)),
-            ),
-          ),
-        ),
-        SizedBox(
-          width: 40,
-          // Its own target for a screen reader, apart from opening the file.
-          child: Semantics(
-            container: true,
-            child: Checkbox(
-              value: isReviewed,
-              onChanged: onReviewed == null ? null : (_) => onReviewed!(),
-              semanticLabel: 'Reviewed ${file.name}',
-              activeColor: context.colors.ink,
-              checkColor: context.colors.surface,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-            ),
-          ),
-        ),
-      ],
+  Widget build(BuildContext context) => _WithCheckbox(
+    name: file.name,
+    isReviewed: isReviewed,
+    onReviewed: onReviewed,
+    child: MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(onTap: onOpen, child: _content(context)),
+      ),
     ),
   );
 
@@ -447,7 +518,9 @@ class _FileTile extends StatelessWidget {
             spacing: 7,
             children: [
               SizedBox(width: _indent(depth) - 3),
-              _ChangeBadge(file.change),
+              hasConflict
+                  ? _ConflictBadge('Merge conflict, ${file.change.name}')
+                  : _ChangeBadge(file.change),
               _name(context),
             ],
           ),
@@ -545,26 +618,60 @@ class _ChangeBadge extends StatelessWidget {
         context.colors.link,
       ),
     };
-    return Container(
-      width: 16,
-      height: 16,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: ground,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        letter,
-        semanticsLabel: label,
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          fontFamily: AppFonts.code,
-          fontSize: 11,
-          height: 1,
-          fontWeight: FontWeight.w700,
-          color: ink,
-        ),
-      ),
-    );
+    return _Badge(letter, label: label, ground: ground, ink: ink);
   }
+}
+
+/// Takes the place of the change, in a yellow that nothing else in the tree has.
+class _ConflictBadge extends StatelessWidget {
+  const _ConflictBadge(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => _Badge(
+    'C',
+    label: label,
+    ground: AppColors.beak,
+    ink: AppColors.onBright,
+  );
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(
+    this.letter, {
+    required this.label,
+    required this.ground,
+    required this.ink,
+  });
+
+  final String letter;
+
+  /// What a screen reader says.
+  final String label;
+  final Color ground;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 16,
+    height: 16,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: ground,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Text(
+      letter,
+      semanticsLabel: label,
+      textScaler: TextScaler.noScaling,
+      style: TextStyle(
+        fontFamily: AppFonts.code,
+        fontSize: 11,
+        height: 1,
+        fontWeight: FontWeight.w700,
+        color: ink,
+      ),
+    ),
+  );
 }

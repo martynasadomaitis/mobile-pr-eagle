@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:markdown/markdown.dart';
 
 import 'line_changes.dart';
+import 'models.dart';
 
 /// The blocks of a Markdown text, such as paragraphs, lists and tables. Knows
 /// what Bitbucket adds to the language.
@@ -35,7 +36,11 @@ class MarkdownBlock {
   late final List<Node> nodes = [node];
 
   /// The same for blocks that look the same, however their source is typed.
+  /// Leaves out where the images are.
   final String _content;
+
+  /// Where the images are, as typed.
+  late final List<String> _images = _imagesIn(node).toList();
 
   static final _spaces = RegExp(r'\s+');
 
@@ -56,6 +61,13 @@ class MarkdownBlock {
     children.whereType<Element>().forEach(_simplify);
   }
 
+  static Iterable<String> _imagesIn(Element element) sync* {
+    if (element.tag == 'img') yield element.attributes['src'] ?? '';
+    for (final child in element.children ?? const <Node>[]) {
+      if (child is Element) yield* _imagesIn(child);
+    }
+  }
+
   static String _contentOf(Element block, {required bool isItem}) {
     final content = StringBuffer();
     // Signs that nobody types, so that typed HTML differs from formatted text.
@@ -71,6 +83,7 @@ class MarkdownBlock {
         // The language of a code block does not show. The number of an item
         // changes with every item that is added above it.
         if (node.tag == 'code' && key == 'class') continue;
+        if (node.tag == 'img' && key == 'src') continue;
         if (isItem && identical(node, block) && key == 'start') continue;
         content.write('\u0002$key=$value');
       }
@@ -138,18 +151,26 @@ final _frontMatter = RegExp(
 /// has, or two that take the place of each other.
 typedef BlockPair = ({MarkdownBlock? old, MarkdownBlock? now, bool isChanged});
 
-/// Puts the blocks of two versions of a document beside each other.
+/// Puts the blocks of two versions of a document beside each other. An image is
+/// the same in both when [imageOf] gives the same for where it is.
 List<BlockPair> compareBlocks(
   List<MarkdownBlock> old,
-  List<MarkdownBlock> now,
-) {
+  List<MarkdownBlock> now, {
+  Object Function(String source, FileSide side) imageOf = _asTyped,
+}) {
   // Numbers are faster to compare than long texts.
   final numbers = <String, int>{};
-  List<int> numbersOf(List<MarkdownBlock> blocks) => [
+  List<int> numbersOf(List<MarkdownBlock> blocks, FileSide side) => [
     for (final block in blocks)
-      numbers.putIfAbsent(block._content, () => numbers.length),
+      numbers.putIfAbsent(
+        [
+          block._content,
+          for (final source in block._images) imageOf(source, side),
+        ].join('\u0006'),
+        () => numbers.length,
+      ),
   ];
-  final a = numbersOf(old), b = numbersOf(now);
+  final a = numbersOf(old, FileSide.old), b = numbersOf(now, FileSide.now);
   final matches = _match(
     a,
     b,
@@ -171,6 +192,41 @@ List<BlockPair> compareBlocks(
     pairs.add((old: old[i++], now: now[j++], isChanged: false));
   }
   return pairs;
+}
+
+String _asTyped(String source, FileSide side) => source;
+
+/// The path in the repository of an image in the document at [document]. Null
+/// when it leads to somewhere else, such as a website.
+String? repositoryPath(String source, {required String document}) {
+  final link = Uri.tryParse(source);
+  if (link == null || link.hasScheme || link.hasAuthority) return null;
+  final String path;
+  try {
+    // First, so that no `..` is left in the result.
+    path = Uri.decodeComponent(link.path);
+  } on Object {
+    // A broken code for a character.
+    return null;
+  }
+  // One that starts with a slash is from the top folder.
+  final parts = path.startsWith('/')
+      ? <String>[]
+      : (document.split('/')..removeLast());
+  for (final part in path.split('/')) {
+    switch (part) {
+      case '' || '.':
+        break;
+      case '..':
+        if (parts.isEmpty) return null;
+        parts.removeLast();
+      default:
+        parts.add(part);
+    }
+  }
+  return path.isEmpty || path.endsWith('/') || parts.isEmpty
+      ? null
+      : parts.join('/');
 }
 
 /// Comparing more would take too long.

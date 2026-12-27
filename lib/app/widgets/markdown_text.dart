@@ -13,12 +13,17 @@ import '../theme.dart';
 class MarkdownText extends StatefulWidget {
   const MarkdownText(String this._source, {super.key, this.isSmall = false})
     : _nodes = null,
-      color = null;
+      color = null,
+      imageBuilder = null;
 
   /// Text that [parseMarkdown] has read already.
-  const MarkdownText.parsed(List<md.Node> this._nodes, {super.key, this.color})
-    : _source = null,
-      isSmall = false;
+  const MarkdownText.parsed(
+    List<md.Node> this._nodes, {
+    super.key,
+    this.color,
+    this.imageBuilder,
+  }) : _source = null,
+       isSmall = false;
 
   final String? _source;
   final List<md.Node>? _nodes;
@@ -28,6 +33,11 @@ class MarkdownText extends StatefulWidget {
 
   /// Instead of the usual one.
   final Color? color;
+
+  /// Draws an image, given where it is and its description. Without this, only
+  /// the description shows. Used once for a text, so a builder that draws other
+  /// images needs a new [key].
+  final Widget Function(String source, String description)? imageBuilder;
 
   @override
   State<MarkdownText> createState() => _MarkdownTextState();
@@ -119,11 +129,11 @@ class _MarkdownTextState extends State<MarkdownText>
       builders: const {},
       paddingBuilders: const {},
       listItemCrossAxisAlignment: MarkdownListItemCrossAxisAlignment.baseline,
-      // Images on Bitbucket need the user's sign-in, so only their description
-      // is shown.
-      imageBuilder: (_, _, alt) => Text(
-        alt == null || alt.isEmpty ? '[image]' : '[image: $alt]',
-        style: text.copyWith(color: context.colors.mutedInk),
+      imageBuilder: (source, _, alt) => DefaultTextStyle.merge(
+        style: text,
+        child:
+            widget.imageBuilder?.call('$source', alt ?? '') ??
+            ImageNote('image', alt ?? ''),
       ),
       styleSheet: base.merge(
         MarkdownStyleSheet(
@@ -195,4 +205,18 @@ class _MarkdownTextState extends State<MarkdownText>
       const SnackBar(content: Text('This link could not be opened.')),
     );
   }
+}
+
+/// Takes the place of an image in a text.
+class ImageNote extends StatelessWidget {
+  const ImageNote(this.note, this.description, {super.key});
+
+  final String note;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    description.isEmpty ? '[$note]' : '[$note: $description]',
+    style: TextStyle(color: context.colors.mutedInk),
+  );
 }

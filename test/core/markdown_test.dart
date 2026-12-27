@@ -48,6 +48,55 @@ void main() {
     expect(changed('- [ ] a', '- [x] a'), [true]);
   });
 
+  test('an image is the same when it is from the same place', () {
+    List<bool> changed(String old, String now) => [
+      for (final pair in compareBlocks(
+        markdownBlocks(old),
+        markdownBlocks(now),
+        imageOf: (source, side) => source == 'x' ? side : source.toLowerCase(),
+      ))
+        pair.isChanged,
+    ];
+    expect(changed('![a](B)', '![a](b)'), [false]);
+    expect(changed('- *![a](B)*', '- *![a](b)*'), [false]);
+    expect(changed('![a](b)', '![a](c)'), [true]);
+    expect(changed('![a](b)', '![c](b)'), [true]);
+    expect(changed('![a](x)', '![a](x)'), [true]);
+    // Only the images count, not the links.
+    expect(changed('[a](B)', '[a](b)'), [true]);
+  });
+
+  test('images are found from the folder of the document', () {
+    String? path(String source, [String document = 'docs/api/guide.md']) =>
+        repositoryPath(source, document: document);
+    expect(path('a.png'), 'docs/api/a.png');
+    expect(path('./img/a.png'), 'docs/api/img/a.png');
+    expect(path('../a.png'), 'docs/a.png');
+    expect(path('../../a.png'), 'a.png');
+    expect(path('/img/a.png'), 'img/a.png');
+    expect(path('img/a.png', 'README.md'), 'img/a.png');
+    expect(path('a%20b.png?raw=true#x'), 'docs/api/a b.png');
+    expect(path('%C4%8D.png'), 'docs/api/č.png');
+    expect(path('a%23b.png'), 'docs/api/a#b.png');
+    for (final elsewhere in [
+      '../../../a.png',
+      '..%2F..%2F..%2Fa.png',
+      'https://example.com/a.png',
+      '//example.com/a.png',
+      'data:image/png;base64,AAAA',
+      '#part',
+      '?raw=true',
+      '',
+      '/',
+      'img/',
+      '%FF.png',
+    ]) {
+      expect(path(elsewhere), isNull, reason: elsewhere);
+    }
+    // Nothing is left that could lead out of the repository.
+    expect(path('a/..%2F..%2Fb.png'), 'docs/b.png');
+  });
+
   test('items of a list are compared one by one', () {
     final old = markdownBlocks('4. a\n4. b');
     final now = markdownBlocks('4. a\n4. new\n4. b');

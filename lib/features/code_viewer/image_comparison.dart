@@ -134,8 +134,7 @@ class _PanesState extends ConsumerState<_Panes> {
     final size = picture.size;
     final title = '$name image';
     final about = [
-      if (size != null) '${_number(size.width)} × ${_number(size.height)}',
-      fileSizeLabel(picture.bytes.length),
+      picture.about,
       if (before != null)
         sizeChangeLabel(before.bytes.length, picture.bytes.length),
     ].join(' · ');
@@ -173,9 +172,6 @@ class _PanesState extends ConsumerState<_Panes> {
       ],
     );
   }
-
-  static String _number(double number) =>
-      number.toStringAsFixed(number == number.roundToDouble() ? 0 : 1);
 }
 
 /// The name and size of an image. Equally tall for both, or the images would

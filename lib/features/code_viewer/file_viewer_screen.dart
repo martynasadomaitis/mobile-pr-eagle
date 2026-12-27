@@ -49,6 +49,9 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
   /// diff. A file that does not have it opens as a diff.
   FileLayout? _insteadOfDiff;
 
+  /// The same for SVG files, once the reader has chosen. They open as images.
+  ({FileLayout? insteadOfDiff})? _svgChoice;
+
   /// Side by side needs the width of a phone held sideways. There it is what
   /// the diff opens as, until the reader chooses the unified one.
   bool _unifiedWhenWide = false;
@@ -95,14 +98,24 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
     ),
   );
 
-  void _choose(FileLayout layout, {required bool isWide}) => setState(() {
-    if (layout == FileLayout.full || layout == FileLayout.preview) {
-      _insteadOfDiff = layout;
-      return;
-    }
-    _insteadOfDiff = null;
-    if (isWide) _unifiedWhenWide = layout == FileLayout.unified;
+  void _choose(
+    FileLayout layout, {
+    required bool isSvg,
+    required bool isWide,
+  }) => setState(() {
+    final isDiff =
+        layout == FileLayout.unified || layout == FileLayout.sideBySide;
+    final instead = isDiff ? null : layout;
+    isSvg ? _svgChoice = (insteadOfDiff: instead) : _insteadOfDiff = instead;
+    if (isDiff && isWide) _unifiedWhenWide = layout == FileLayout.unified;
   });
+
+  FileLayout? _insteadOfDiffFor(ChangedFile? file) {
+    if (file == null || !file.isSvg) return _insteadOfDiff;
+    if (_svgChoice case (:final insteadOfDiff)) return insteadOfDiff;
+    // Comments show only in the code.
+    return _openAt == null ? FileLayout.preview : null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +154,7 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
         if (file.isSvg || file.isMarkdown) FileLayout.preview,
       ],
     ];
-    final insteadOfDiff = _insteadOfDiff;
+    final insteadOfDiff = _insteadOfDiffFor(file);
     final layout = insteadOfDiff != null && layouts.contains(insteadOfDiff)
         ? insteadOfDiff
         : layouts.contains(FileLayout.sideBySide) && !_unifiedWhenWide
@@ -253,7 +266,8 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
             selected: layouts.indexOf(layout),
             fillsRow: !isWide,
             isTight: isTight,
-            onSelected: (index) => _choose(layouts[index], isWide: isWide),
+            onSelected: (index) =>
+                _choose(layouts[index], isSvg: file.isSvg, isWide: isWide),
           );
     return CodeToolbar(
       title: file.name,

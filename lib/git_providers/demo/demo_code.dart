@@ -30,6 +30,8 @@ final webhookFiles = [
  
  We send a `POST` request to your URL when something happens.
  
+ ![A request that your server accepts](images/delivery.svg)
+ 
  ## Delivery
  
 -Answer with a **2xx** status within 30 seconds.

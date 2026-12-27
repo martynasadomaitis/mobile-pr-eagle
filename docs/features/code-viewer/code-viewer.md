@@ -24,8 +24,9 @@
 - The separator between the two images can be dragged, so that one takes almost the whole screen.
 - Tapping an image opens it full screen, where it zooms and moves the same way.
 - Transparent areas of an image show as white.
-- An SVG file shows either as code or as the drawn image.
+- An SVG file shows either as code or as the drawn image. It opens as the image.
 - A Markdown file also has a preview, which compares the old and the new document as they look to a reader. In landscape, the separator between them can be dragged, as in side by side.
+- The preview shows images that are in the repository.
 - For any binary file, the comparison shows how the file size has changed.
 - A toolbar button turns word wrap on. Files with one big line need it.
 
@@ -72,21 +73,30 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - Transparent areas are white, in the dark theme too.
 - PNG, JPEG, GIF, WebP, BMP and ICO files count as images, by their name. So do AVIF and HEIC, which only newer phones can show. When an image cannot be shown, a message takes its place and the sizes stay.
 - Images are decoded at up to 3,000 pixels on the longer side, to save memory. A larger one is less sharp when zoomed in. Images of more than 1 MB load again after leaving them.
-- SVG files have an "Image" tab after the ones for code. One that Git takes for binary shows only as an image, and one without a size of its own only as code. It stays chosen for the next SVG file. `flutter_svg` draws them. It leaves out what it does not know, such as styles in a `<style>` element, and never loads anything from the internet.
+- SVG files have an "Image" tab after the ones for code, and open there. From a comment they open as code, because comments show only there. One that Git takes for binary shows only as an image, and one without a size of its own only as code. The chosen tab stays for the next SVG file, and does not change what other files show. `flutter_svg` draws them. It leaves out what it does not know, such as styles in a `<style>` element, and never loads anything from the internet.
 - `SizeComparison` shows the old size, the new size and the change for other binary files. It also does so for images of more than 20 MB or 50 million pixels, which would need too much memory.
 - Bitbucket gives the size without the content. The old version is the one at the commit where the branches parted, as in the diff. The list of changed files has its address.
 
 **Markdown preview**
 
-- Markdown files have a "Preview" tab after the ones for code. It stays chosen for the next file with a preview, which is the image of an SVG file.
+- Markdown files have a "Preview" tab after the ones for code. It stays chosen for the next Markdown file.
 - `compareBlocks` pairs the blocks of both documents: headings, paragraphs, tables, code blocks and single items of a list. A block has changed when it looks different. Breaking the same text into other lines, or empty lines in a list, change nothing. In very long documents, blocks that are there only once are paired first (`_onlyOnce`).
 - In landscape (`MarkdownComparison`), the old document is on the left and the new one on the right, with the same blocks beside each other. In portrait, the old version of a changed part is above the new one, and the rest shows once. Colours are the same as in code. Single changed words are not marked.
 - The separator in landscape works as in side by side, and both have the same remembered position. The wider side decides where text wraps. The narrower one scrolls sideways on its own (`SidewaysColumn`), after any wide table or code block under the finger (`_LowestFirst`). While the separator moves, the row at the top stays there (`_holdPlace`).
 - A new or deleted file shows once, without colours.
 - The arrows, the yellow light on a change and the hiding bars work as in code. Only blocks near the screen are built, so their heights are not known before. An arrow to a far change therefore starts the list again at that place (`_start`), instead of scrolling there. The other views of the file do not lose the place.
 - Text can be selected. In landscape, a selection over several blocks has the text of both sides. The preview cannot be zoomed or commented on, which the other tabs are for.
-- `MarkdownText` draws it, like descriptions and comments. Images show as their description, HTML shows as it was typed, and only web links open. A paragraph with more than 2,000 formatted parts shows as plain text, because drawing it would take seconds. Settings between `---` lines at the start show as code.
+- `MarkdownText` draws it, like descriptions and comments. HTML shows as it was typed, and only web links open. A paragraph with more than 2,000 formatted parts shows as plain text, because drawing it would take seconds. Settings between `---` lines at the start show as code.
 - Files are read in the background. A file of more than 500 KB shows only its sizes.
+
+**Images in the preview**
+
+- `repositoryPath` finds an image from the folder of the document, or from the top folder when its address starts with a slash. `DocumentImageView` draws it, SVG files too. It gets smaller to fit the width. A tap opens it full screen, also when it is part of a link.
+- The old document shows the images as they were before the change. `GitProvider.repositoryFile` gives any file of the repository at either commit. An image that the pull request did not change loads only once.
+- A paragraph also counts as changed when only the image file in it has changed. An image that only moved is the same.
+- Images on websites show only their description, because loading them would tell the website who reads the document. Images in `<img>` tags show as typed, like other HTML. Descriptions and comments show no images.
+- A note takes the place of an image that is not found, too large or not readable, and says which. One that did not load can be tapped to try again. The limits are the same as for image files.
+- Images load when they come near the screen, and their size is not known before. `SteadySliverList` therefore keeps the text on screen in its place when an image above it appears.
 
 **Toolbar and scrollbars**
 

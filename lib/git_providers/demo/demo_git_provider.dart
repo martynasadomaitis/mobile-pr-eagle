@@ -4,6 +4,7 @@ import '../../core/models.dart';
 import '../git_provider.dart';
 import 'demo_data.dart';
 import 'demo_files.dart';
+import 'demo_images.dart';
 import 'demo_people.dart';
 
 /// Made-up pull requests, kept in memory. Never uses the network.
@@ -80,6 +81,10 @@ class DemoGitProvider implements GitProvider {
   });
 
   @override
+  Future<Set<String>> conflictingFiles(PullRequestId id) =>
+      _respond(() => _demo(id).conflicts);
+
+  @override
   Future<List<ChangedFile>> changedFiles(Revision revision) =>
       _respond(() => _changedFiles(revision.id));
 
@@ -104,6 +109,23 @@ class DemoGitProvider implements GitProvider {
   ) => _respond(() {
     if (!file.hasVersion(side)) throw const GitException(GitFailure.notFound);
     return _findFile(revision.id, file).bytesOf(side);
+  });
+
+  @override
+  Future<Uint8List> repositoryFile(
+    Revision revision,
+    String path,
+    FileSide side,
+  ) => _respond(() {
+    var isChanged = false;
+    for (final demo in _demo(revision.id).files) {
+      final file = demo.file;
+      final now = side == FileSide.old ? file.oldPath ?? file.path : file.path;
+      if (now == path && file.hasVersion(side)) return demo.bytesOf(side);
+      isChanged |= file.path == path || file.oldPath == path;
+    }
+    return (isChanged ? null : unchangedFiles[path]) ??
+        (throw const GitException(GitFailure.notFound));
   });
 
   @override

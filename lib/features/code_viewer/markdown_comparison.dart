@@ -16,15 +16,17 @@ import '../../git_providers/providers.dart';
 import 'both_versions.dart';
 import 'code_colors.dart';
 import 'code_view.dart';
+import 'document_image.dart';
 import 'file_versions.dart';
 import 'separator.dart';
+import 'steady_sliver_list.dart';
 import 'viewer_settings.dart';
 
 /// A Markdown file as it looks to its readers, before and after the change. On
 /// a phone held sideways both are beside each other, with a separator that can
 /// be dragged. Otherwise the old version
 /// of whatever changed is above the new one.
-class MarkdownComparison extends StatelessWidget {
+class MarkdownComparison extends ConsumerWidget {
   const MarkdownComparison(
     this.version, {
     super.key,
@@ -41,13 +43,17 @@ class MarkdownComparison extends StatelessWidget {
   final double bottomInset;
 
   @override
-  Widget build(BuildContext context) => BothVersions(
+  Widget build(BuildContext context, WidgetRef ref) => BothVersions(
     version,
     (file) => documentProvider(file),
     whenTooLarge: 'This document is too large to preview.',
     builder: (_, versions) => _Comparison(
       old: versions[FileSide.old],
       now: versions[FileSide.now],
+      images: DocumentImages(
+        version,
+        ref.watch(changedFilesProvider(version.revision.id)).value ?? const [],
+      ),
       controller: controller,
       topInset: topInset,
       bottomInset: bottomInset,
@@ -68,6 +74,7 @@ class _Comparison extends ConsumerStatefulWidget {
   const _Comparison({
     required this.old,
     required this.now,
+    required this.images,
     required this.controller,
     required this.topInset,
     required this.bottomInset,
@@ -76,6 +83,7 @@ class _Comparison extends ConsumerStatefulWidget {
   /// Null for a version that does not exist.
   final List<MarkdownBlock>? old;
   final List<MarkdownBlock>? now;
+  final DocumentImages images;
   final CodeViewController controller;
   final double topInset;
   final double bottomInset;
@@ -178,7 +186,9 @@ class _ComparisonState extends ConsumerState<_Comparison>
       old.controller.detach(this);
       widget.controller.attach(this);
     }
-    if (old.old != widget.old || old.now != widget.now) {
+    if (old.old != widget.old ||
+        old.now != widget.now ||
+        old.images != widget.images) {
       _compare();
       _startAt(0);
     } else if (_start > 0 && _scroll.hasClients) {
@@ -201,7 +211,7 @@ class _ComparisonState extends ConsumerState<_Comparison>
   void _compare() {
     final old = widget.old, now = widget.now;
     _pairs = old != null && now != null
-        ? compareBlocks(old, now)
+        ? compareBlocks(old, now, imageOf: widget.images.identityOf)
         // There is nothing to compare, so nothing is marked.
         : [
             for (final block in old ?? now ?? const <MarkdownBlock>[])
@@ -464,12 +474,19 @@ class _ComparisonState extends ConsumerState<_Comparison>
         ),
       );
     }
-    return NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: SelectionArea(
-        child: _Copied(
-          isBlock: false,
-          child: _isWide ? _buildSides() : _buildRows(),
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        // An image has loaded, for example.
+        if (notification.metrics.axis == Axis.vertical) _updateLater();
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: SelectionArea(
+          child: _Copied(
+            isBlock: false,
+            child: _isWide ? _buildSides() : _buildRows(),
+          ),
         ),
       ),
     );
@@ -539,13 +556,15 @@ class _ComparisonState extends ConsumerState<_Comparison>
         key: _room,
         child: SizedBox(height: _line),
       ),
-      SliverList.builder(
+      SteadySliverList(
         key: _above,
+        covered: widget.topInset,
         itemCount: _start,
         itemBuilder: (_, index) => _buildRow(_start - 1 - index, widths),
       ),
-      SliverList.builder(
+      SteadySliverList(
         key: _below,
+        covered: widget.topInset,
         itemCount: _rows.length - _start,
         itemBuilder: (_, index) => _buildRow(_start + index, widths),
       ),
@@ -601,6 +620,14 @@ class _ComparisonState extends ConsumerState<_Comparison>
         child: MarkdownText.parsed(
           block.nodes,
           color: row.isChanged && isOld ? context.codeColors.removedText : null,
+          imageBuilder: (source, description) => DocumentImageView(
+            // A deleted document has only old images.
+            widget.images.find(
+              source,
+              widget.now == null ? FileSide.old : side,
+            ),
+            description: description,
+          ),
         ),
       ),
     );

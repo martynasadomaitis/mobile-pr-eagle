@@ -10,6 +10,7 @@ import '../../app/widgets/action_button.dart';
 import '../../app/widgets/load_error.dart';
 import '../../app/widgets/text_box.dart';
 import '../../core/models.dart';
+import '../../git_providers/providers.dart';
 import 'review_actions.dart';
 
 /// Decline, Approve and Merge, within reach of a thumb.
@@ -22,6 +23,8 @@ class ReviewBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final id = pullRequest.id;
     final isApproved = pullRequest.isApprovedByMe;
+    final hasConflicts =
+        ref.watch(mergeChecksProvider(id)).current?.hasConflicts ?? false;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       child: Row(
@@ -52,7 +55,9 @@ class ReviewBar extends ConsumerWidget {
           Expanded(
             child: ActionButton(
               'Merge',
-              onPressed: () => unawaited(context.push(mergePath(id))),
+              onPressed: hasConflicts
+                  ? null
+                  : () => unawaited(context.push(mergePath(id))),
             ),
           ),
         ],

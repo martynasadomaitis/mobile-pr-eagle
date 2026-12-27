@@ -128,6 +128,53 @@ void gitProviderTests(GitProvider Function() create) {
     expect(utf8.decode(now), await provider.fileContent(revision, arrow));
   });
 
+  test('gives any file of the repository, changed or not', () async {
+    final provider = create();
+    final all = await provider.pullRequests(PullRequestTab.all);
+    Future<Revision> revisionOf(int number) async =>
+        (await provider.pullRequest(
+          all.firstWhere((p) => p.id.number == number).id,
+        )).revision;
+
+    final icons = await revisionOf(1204);
+    final files = await provider.changedFiles(icons);
+    for (final name in ['logo.png', 'trash.svg']) {
+      final file = files.firstWhere((each) => each.name == name);
+      for (final (side, path) in [
+        (FileSide.old, file.oldPath ?? file.path),
+        (FileSide.now, file.path),
+      ]) {
+        expect(
+          await provider.repositoryFile(icons, path, side),
+          await provider.fileBytes(icons, file, side),
+        );
+      }
+    }
+    // Before it was renamed, and after it was deleted.
+    for (final (path, side) in [
+      ('assets/icons/trash.svg', FileSide.old),
+      ('assets/icons/bin.svg', FileSide.now),
+      ('assets/images/old-banner.png', FileSide.now),
+      ('no/such/file.png', FileSide.now),
+      ('no/such/file.png', FileSide.old),
+    ]) {
+      await expectLater(
+        provider.repositoryFile(icons, path, side),
+        throwsGitFailure(GitFailure.notFound),
+      );
+    }
+
+    final webhooks = await revisionOf(482);
+    for (final side in FileSide.values) {
+      final image = await provider.repositoryFile(
+        webhooks,
+        'docs/images/delivery.svg',
+        side,
+      );
+      expect(utf8.decode(image), startsWith('<svg'));
+    }
+  });
+
   test('has comments that belong to files and to each other', () async {
     final provider = create();
     var count = 0;
@@ -275,6 +322,26 @@ void gitProviderTests(GitProvider Function() create) {
       provider.setApproved(id, isApproved: true),
       throwsGitFailure(GitFailure.refused),
     );
+  });
+
+  test('tells which files have conflicts', () async {
+    final provider = create();
+    var withConflicts = 0;
+    for (final listed in await provider.pullRequests(PullRequestTab.all)) {
+      final checks = await provider.mergeChecks(listed.id);
+      final conflicts = await provider.conflictingFiles(listed.id);
+      expect(conflicts.isNotEmpty, checks.hasConflicts);
+      if (conflicts.isEmpty) continue;
+      withConflicts++;
+      final known = {
+        for (final file in await provider.changedFiles(listed.revision)) ...{
+          file.path,
+          ?file.oldPath,
+        },
+      };
+      expect(known, containsAll(conflicts));
+    }
+    expect(withConflicts, greaterThan(0));
   });
 
   test('merges what is ready, and tells why it does not merge', () async {

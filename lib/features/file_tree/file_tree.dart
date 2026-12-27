@@ -8,12 +8,20 @@ sealed class TreeRow {
 }
 
 class FolderRow extends TreeRow {
-  const FolderRow(super.depth, {required this.path, required this.name});
+  const FolderRow(
+    super.depth, {
+    required this.path,
+    required this.name,
+    required this.files,
+  });
 
   final String path;
 
   /// Several folder names when each holds nothing but the next one.
   final String name;
+
+  /// Everything in it, also in the folders inside.
+  final List<ChangedFile> files;
 }
 
 class FileRow extends TreeRow {
@@ -25,6 +33,9 @@ class FileRow extends TreeRow {
 class _Folder {
   final folders = <String, _Folder>{};
   final files = <ChangedFile>[];
+
+  Iterable<ChangedFile> get allFiles =>
+      folders.values.expand((folder) => folder.allFiles).followedBy(files);
 }
 
 /// The rows of a tree with [files], leaving out what is inside [collapsed]
@@ -54,7 +65,14 @@ List<TreeRow> buildFileTree(
         child = value;
       }
       final path = '$parent$name';
-      rows.add(FolderRow(depth, path: path, name: name));
+      rows.add(
+        FolderRow(
+          depth,
+          path: path,
+          name: name,
+          files: child.allFiles.toList(),
+        ),
+      );
       if (!collapsed.contains(path)) add(child, '$path/', depth + 1);
     }
     for (final file in _sorted(folder.files, (file) => file.name)) {

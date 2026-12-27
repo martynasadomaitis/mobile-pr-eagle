@@ -185,6 +185,12 @@ class BuildResult {
 
 enum FileChange { added, modified, deleted, renamed }
 
+String _extensionOf(String path) =>
+    path.split('/').last.split('.').last.toLowerCase();
+
+/// Whether a file is a drawing that is written as text, by its name.
+bool isSvgPath(String path) => _extensionOf(path) == 'svg';
+
 @immutable
 class ChangedFile {
   const ChangedFile({
@@ -209,7 +215,7 @@ class ChangedFile {
 
   String get name => path.split('/').last;
 
-  String get _extension => name.split('.').last.toLowerCase();
+  String get _extension => _extensionOf(path);
 
   /// Whether it is an image made of pixels, by its name.
   bool get isPhoto => const {
@@ -226,7 +232,7 @@ class ChangedFile {
   }.contains(_extension);
 
   /// Whether it is a drawing that is written as text.
-  bool get isSvg => _extension == 'svg';
+  bool get isSvg => isSvgPath(path);
 
   bool get isMarkdown =>
       const {'md', 'markdown', 'mdown', 'mkd'}.contains(_extension);

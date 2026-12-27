@@ -102,6 +102,10 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     }
     final strategy = _strategy ?? pullRequest?.mergeStrategies.first;
     final isOpen = pullRequest?.state == PullRequestState.open;
+    final hasConflicts =
+        isOpen &&
+        (ref.watch(mergeChecksProvider(widget.id)).current?.hasConflicts ??
+            false);
     return PopScope(
       canPop: !_isMerging,
       child: ToolbarScreen(
@@ -138,7 +142,9 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                     ActionButton(
                       'Merge into ${pullRequest.destinationBranch}',
                       isBusy: _isMerging,
-                      onPressed: () => _merge(pullRequest, strategy!),
+                      onPressed: hasConflicts
+                          ? null
+                          : () => _merge(pullRequest, strategy!),
                     ),
                   ],
                 ),
@@ -295,8 +301,8 @@ class _Section extends StatelessWidget {
   );
 }
 
-/// Approvals, builds and conflicts. They are only for information, because the
-/// Git site decides whether it merges.
+/// Approvals, builds and conflicts. Only conflicts stop a merge here. The Git
+/// site decides about the rest.
 class _Summary extends ConsumerWidget {
   const _Summary(this.pullRequest);
 
