@@ -52,6 +52,7 @@ class DemoGitProvider implements GitProvider {
                 (r) => r.person.isMe && r.isAsked,
               ),
               PullRequestTab.mine => pullRequest.author.isMe,
+              PullRequestTab.drafts => pullRequest.isDraft,
               PullRequestTab.all => true,
             })
           pullRequest,
@@ -76,7 +77,7 @@ class DemoGitProvider implements GitProvider {
     return (
       approvalsNeeded: approvalsNeeded,
       hasConflicts: hasConflicts,
-      isBlocked: false,
+      isBlocked: _current(id).isDraft,
     );
   });
 
@@ -243,6 +244,12 @@ class DemoGitProvider implements GitProvider {
     () {
       final pullRequest = _findOpen(id);
       final missing = (_demo(id).approvalsNeeded ?? 0) - pullRequest.approvals;
+      if (pullRequest.isDraft) {
+        throw const GitException(
+          GitFailure.refused,
+          'This is a draft. Mark it as ready before merging.',
+        );
+      }
       if (_demo(id).hasConflicts) {
         throw const GitException(
           GitFailure.refused,
@@ -276,6 +283,13 @@ class DemoGitProvider implements GitProvider {
       id,
     ).copyWith(title: title, description: description);
   });
+
+  @override
+  Future<void> setDraft(PullRequestId id, {required bool isDraft}) =>
+      _respond(() {
+        _pullRequests[id] = _findOpen(id).copyWith(isDraft: isDraft);
+        if (isDraft) _mergesAt.remove(id);
+      });
 
   PullRequest _current(PullRequestId id) {
     final pullRequest = _pullRequests[id];

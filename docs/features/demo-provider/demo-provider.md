@@ -10,10 +10,10 @@ Built.
 
 - `DemoGitProvider` implements the same `GitProvider` interface as Bitbucket, so screens run unchanged. It keeps everything in memory and never uses the network.
 - "Use demo data" on the sign-in screen opens it, in development builds only. The account screen has "Leave the demo", and so does restarting the app.
-- Actions work: comments, approvals, edits, declining and merging change the data. Restarting the app resets it. Like Bitbucket can, it refuses to merge when approvals are missing or there are conflicts.
+- Actions work: comments, approvals, edits, drafts, declining and merging change the data. Restarting the app resets it. Like Bitbucket can, it refuses to merge a draft, and when approvals are missing or there are conflicts.
 - The pull requests from the design are included, such as `billing-api #482`. Others cover difficult cases:
   - no reviewers, no description, no builds and no changed files
-  - failed build, merge conflict, changes requested
+  - failed build, merge conflict, changes requested, and drafts
   - added, deleted, renamed and binary files, and a pull request with 310 files
   - very long titles, names and paths, and non-Latin text
   - images, an SVG file and a font that changed, and a file with everything in one line

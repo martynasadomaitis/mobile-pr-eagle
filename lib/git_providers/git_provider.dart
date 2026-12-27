@@ -5,6 +5,7 @@ import '../core/models.dart';
 enum PullRequestTab {
   reviewing('Reviewing'),
   mine('Mine'),
+  drafts('Drafts'),
   all('All open');
 
   const PullRequestTab(this.label);
@@ -101,11 +102,15 @@ abstract interface class GitProvider {
 
   Future<MergeResult> merge(PullRequestId id, MergeChoices choices);
 
+  /// Leaves everything else as it is, also whether it is a draft.
   Future<void> editPullRequest(
     PullRequestId id, {
     required String title,
     required String description,
   });
+
+  /// Turns an open pull request into a draft, or asks for its review.
+  Future<void> setDraft(PullRequestId id, {required bool isDraft});
 }
 
 /// A comment could end up at other lines than those that the user saw.

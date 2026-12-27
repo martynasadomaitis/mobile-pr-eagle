@@ -4,6 +4,7 @@
 
 - Approve, decline and merge a pull request.
 - The merge button is not active while there are merge conflicts.
+- A button turns a pull request into a draft, or marks a draft as ready.
 
 ## Implementation
 
@@ -13,9 +14,11 @@ Built. The requests to Bitbucket are not yet checked with a real token.
 - **Approve** toggles on and off (`POST` and `DELETE .../approve`). The button and the reviewers change at once, and change back with a message if the request fails, also when the user has left the screen. It also works for someone who was not asked to review.
 - **Decline** asks for confirmation, because a declined pull request can't be reopened in Bitbucket Cloud. Bitbucket documents no reason field, so an optional reason is posted as a comment first. If the comment fails, nothing is declined. If declining fails after it, the next try does not post the same reason again. Closing the question, or leaving the pull request, keeps the reason.
 - **Merge** opens a screen with the strategy, commit message and an option to delete the source branch. Only strategies allowed by the destination branch are shown, with its default selected. Strategies that make no commit have no message. The suggested message names who approved, as the Git site knows it.
-- Both merge buttons are inactive while the Git site reports conflicts. They stay active until it has answered, and when it does not know. Pulling down the overview checks again.
+- **Convert to draft** and **Mark as ready** are one button near the top of the Overview tab, while the pull request is open. Anyone can tap it, and the app shows the reason when the Git site refuses. The button waits until the pull request has loaded with the change. Bitbucket sends the reviewers an email when a draft is marked as ready.
+- Changing the draft state, the title or the description is a `PUT` of the pull request. The app first asks for its title, description, reviewers, draft state and whether the source branch gets deleted, and sends all of them with the change, because Bitbucket would remove reviewers that are not sent.
+- Both merge buttons are inactive for a draft, which Bitbucket does not merge, and while the Git site reports conflicts. While the site has not answered about conflicts, or does not know, they stay active. Pulling down the overview checks again.
 - The merge screen also shows approvals, build status and whether another rule blocks merging, but does not stop a merge because of them. The Git site decides, and the app shows its reason when it refuses.
-- Decline and merge are never sent again automatically, and the user cannot leave while one is on its way. After an error, also of an approval, the app loads the pull request to see whether it was done anyway.
+- Decline and merge are never sent again automatically, and the user cannot leave while one is on its way. After an error, also of an approval or a change of the draft state, the app loads the pull request to see whether it was done anyway.
 - Before approving or merging, the app checks that there are no newer commits than the user has seen. If there are, it loads them and asks to look at the changes first. When it cannot check, it does nothing. Seen are the commits from when the pull request opened, or from when the user last pulled down to refresh. When the app loads the pull request again by itself, that does not count.
 - Merging waits for an approval that is still being sent.
 - A pull request can join a merge queue instead of merging at once. The app then says so, and the pull request stays open until the site has merged it.

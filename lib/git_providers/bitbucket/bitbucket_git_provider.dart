@@ -28,7 +28,7 @@ class BitbucketGitProvider implements GitProvider {
   /// How long to wait before asking again whether a merge is done.
   final Duration mergeCheckDelay;
 
-  /// Shared by the three tabs, which load at the same time.
+  /// Shared by all tabs, which load at the same time.
   Future<List<PullRequest>>? _loadingOpen;
 
   /// The last pull request whose files were loaded.
@@ -55,6 +55,10 @@ class BitbucketGitProvider implements GitProvider {
       PullRequestTab.mine => [
         for (final each in open)
           if (each.author.isMe) each,
+      ],
+      PullRequestTab.drafts => [
+        for (final each in open)
+          if (each.isDraft) each,
       ],
       PullRequestTab.all => open,
     };
@@ -481,16 +485,34 @@ class BitbucketGitProvider implements GitProvider {
     PullRequestId id, {
     required String title,
     required String description,
-  }) async {
-    // Bitbucket would remove the reviewers that are not sent.
-    final now = await _api.object(
-      _url(id, [], {'fields': 'reviewers.uuid,close_source_branch'}),
-    );
+  }) => _update(id, {
+    'title': title,
+    'description': _mapping.mentions.toCodes(description),
+  });
+
+  @override
+  Future<void> setDraft(PullRequestId id, {required bool isDraft}) =>
+      _update(id, {'draft': isDraft});
+
+  /// Changes some fields of an open pull request.
+  Future<void> _update(PullRequestId id, Json changes) async {
+    // Bitbucket would remove the reviewers that are not sent, and does not say
+    // what happens to the other fields.
+    const fields = [
+      'title',
+      'description',
+      'reviewers.uuid',
+      'close_source_branch',
+      'draft',
+    ];
+    final now = await _api.object(_url(id, [], {'fields': fields.join(',')}));
     await _change('PUT', _url(id, []), {
-      'title': title,
-      'description': _mapping.mentions.toCodes(description),
+      'title': now['title'],
+      'description': now['description'] ?? '',
       'reviewers': now['reviewers'] ?? const <Json>[],
       'close_source_branch': now['close_source_branch'],
+      'draft': now['draft'] ?? false,
+      ...changes,
     });
   }
 

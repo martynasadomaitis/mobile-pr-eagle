@@ -27,7 +27,7 @@ Until a feature is built, its Implementation section starts with "Planned". The 
 | Feature | Covers |
 |---|---|
 | [authentication](features/authentication/authentication.md) | Bitbucket sign-in, workspace and repository choice |
-| [pull-request-list](features/pull-request-list/pull-request-list.md) | Reviewing, Mine and All open tabs |
+| [pull-request-list](features/pull-request-list/pull-request-list.md) | Reviewing, Mine, Drafts and All open tabs |
 | [pull-request-overview](features/pull-request-overview/pull-request-overview.md) | Description, reviewers, build status |
 | [file-tree](features/file-tree/file-tree.md) | Changed files as a dense tree |
 | [code-viewer](features/code-viewer/code-viewer.md) | Diff, full file, highlighting, zoom, selection, wrapping, landscape, images and binary files |

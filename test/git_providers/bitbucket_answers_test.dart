@@ -71,7 +71,7 @@ void main() {
       expect(await provider.mergeChecks(id), (
         approvalsNeeded: expected.approvalsNeeded ?? 0,
         hasConflicts: expected.hasConflicts,
-        isBlocked: false,
+        isBlocked: expected.isBlocked,
       ));
     }
     for (final tab in PullRequestTab.values) {

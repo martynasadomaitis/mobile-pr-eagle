@@ -60,7 +60,7 @@ void main() {
   setUpAll(loadFonts);
 
   group('pull request list', () {
-    testWidgets('has a tab for reviewing, own and all pull requests', (
+    testWidgets('has a tab for reviewing, own, draft and all pull requests', (
       tester,
     ) async {
       await openApp(tester);
@@ -76,6 +76,10 @@ void main() {
       expect(find.textContaining(_webhooks), findsNothing);
       expect(find.text('Ready to merge'), findsAtLeast(1));
       expect(find.text('Waiting for 1 approval'), findsOne);
+
+      await tapText(tester, 'Drafts 2');
+      expect(find.text('Draft'), findsExactly(2));
+      expect(find.text('Split settings page into sections'), findsOne);
     });
 
     testWidgets('search looks at titles, repositories, numbers and authors', (

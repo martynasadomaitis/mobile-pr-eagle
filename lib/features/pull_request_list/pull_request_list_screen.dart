@@ -104,7 +104,7 @@ class _Header extends ConsumerWidget {
     final tabs = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        spacing: 8,
+        spacing: 6,
         children: [
           for (final each in PullRequestTab.values)
             _TabPill(
@@ -202,7 +202,7 @@ class _Header extends ConsumerWidget {
   }
 }
 
-class _TabPill extends StatelessWidget {
+class _TabPill extends StatefulWidget {
   const _TabPill({
     required this.label,
     required this.count,
@@ -216,25 +216,52 @@ class _TabPill extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_TabPill> createState() => _TabPillState();
+}
+
+class _TabPillState extends State<_TabPill> {
+  @override
+  void initState() {
+    super.initState();
+    _show();
+  }
+
+  @override
+  void didUpdateWidget(_TabPill old) {
+    super.didUpdateWidget(old);
+    // At other times the user may be scrolling.
+    if (!old.selected || old.count != widget.count) _show();
+  }
+
+  /// Brings the chosen one into sight, where not all of them fit.
+  void _show() {
+    if (!widget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Scrolls no further than needed.
+      if (mounted) context.findRenderObject()?.showOnScreen();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => Semantics(
-    selected: selected,
+    selected: widget.selected,
     button: true,
     child: Material(
-      color: selected ? AppColors.beak : context.colors.barRaised,
+      color: widget.selected ? AppColors.beak : context.colors.barRaised,
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 11),
           alignment: Alignment.center,
           child: Text(
-            count == null ? label : '$label $count',
+            [widget.label, ?widget.count].join(' '),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
-              color: selected ? AppColors.onBright : AppColors.onBar,
+              color: widget.selected ? AppColors.onBright : AppColors.onBar,
             ),
           ),
         ),
@@ -315,6 +342,7 @@ class _PullRequests extends ConsumerWidget {
   static const _nothing = {
     PullRequestTab.reviewing: 'Nothing is waiting for your review.',
     PullRequestTab.mine: 'You have no open pull requests.',
+    PullRequestTab.drafts: 'There are no drafts.',
     PullRequestTab.all: 'There are no open pull requests.',
   };
 

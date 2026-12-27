@@ -13,7 +13,7 @@ Matcher throwsGitFailure(GitFailure failure) =>
 void gitProviderTests(GitProvider Function() create) {
   test('lists open pull requests, newest first, by tab', () async {
     final provider = create();
-    final [reviewing, mine, all] = await Future.wait(
+    final [reviewing, mine, drafts, all] = await Future.wait(
       PullRequestTab.values.map(provider.pullRequests),
     );
     expect(reviewing, isNotEmpty);
@@ -23,11 +23,16 @@ void gitProviderTests(GitProvider Function() create) {
     );
     expect(mine, isNotEmpty);
     expect(mine.every((p) => p.author.isMe), isTrue);
+    expect(drafts, isNotEmpty);
+    expect(
+      drafts.map((p) => p.id),
+      all.where((p) => p.isDraft).map((p) => p.id),
+    );
     expect(
       all.map((p) => p.id),
       containsAll([...reviewing, ...mine].map((p) => p.id)),
     );
-    for (final list in [reviewing, mine, all]) {
+    for (final list in [reviewing, mine, drafts, all]) {
       expect(list.every((p) => p.state == PullRequestState.open), isTrue);
       for (var i = 1; i < list.length; i++) {
         expect(list[i].createdOn.isAfter(list[i - 1].createdOn), isFalse);
@@ -385,7 +390,7 @@ void gitProviderTests(GitProvider Function() create) {
         expect(refusal.failure, GitFailure.refused);
         expect(refusal.reason, isNotEmpty);
       }
-      if (checks.hasConflicts!) expect(error, isNotNull);
+      if (checks.hasConflicts! || listed.isDraft) expect(error, isNotNull);
       error == null ? merged++ : refused++;
       expect(
         (await provider.pullRequest(listed.id)).state,
@@ -397,16 +402,47 @@ void gitProviderTests(GitProvider Function() create) {
 
   test('changes the title and description, and nothing else', () async {
     final provider = create();
-    final before = await other(provider);
-    await provider.editPullRequest(
-      before.id,
-      title: 'Another title',
-      description: '',
+    final [draft, ...] = await provider.pullRequests(PullRequestTab.drafts);
+    for (final before in [await other(provider), draft]) {
+      await provider.editPullRequest(
+        before.id,
+        title: 'Another title',
+        description: '',
+      );
+      final after = await provider.pullRequest(before.id);
+      expect((after.title, after.description), ('Another title', ''));
+      expect(after.reviewers.length, before.reviewers.length);
+      expect(after.destinationBranch, before.destinationBranch);
+      expect(after.isDraft, before.isDraft);
+    }
+  });
+
+  test('turns one into a draft and back, and changes nothing else', () async {
+    final provider = create();
+    final before = (await provider.pullRequests(
+      PullRequestTab.all,
+    )).firstWhere((p) => p.approvals > 0 && p.description.isNotEmpty);
+    Future<bool> isListed() async => (await provider.pullRequests(
+      PullRequestTab.drafts,
+    )).any((p) => p.id == before.id);
+
+    for (final isDraft in [true, false]) {
+      await provider.setDraft(before.id, isDraft: isDraft);
+      final after = await provider.pullRequest(before.id);
+      expect(after.isDraft, isDraft);
+      expect(await isListed(), isDraft);
+      expect(after.title, before.title);
+      expect(after.description, before.description);
+      expect(after.approvals, before.approvals);
+      expect(after.reviewers, hasLength(before.reviewers.length));
+      expect(after.deletesSourceBranch, before.deletesSourceBranch);
+    }
+
+    await provider.decline(before.id);
+    await expectLater(
+      provider.setDraft(before.id, isDraft: true),
+      throwsGitFailure(GitFailure.refused),
     );
-    final after = await provider.pullRequest(before.id);
-    expect((after.title, after.description), ('Another title', ''));
-    expect(after.reviewers.length, before.reviewers.length);
-    expect(after.destinationBranch, before.destinationBranch);
   });
 
   test('reports a pull request that does not exist', () {

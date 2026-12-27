@@ -102,10 +102,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     }
     final strategy = _strategy ?? pullRequest?.mergeStrategies.first;
     final isOpen = pullRequest?.state == PullRequestState.open;
-    final hasConflicts =
-        isOpen &&
-        (ref.watch(mergeChecksProvider(widget.id)).current?.hasConflicts ??
-            false);
+    final canMerge = pullRequest != null && mayMerge(ref, pullRequest);
     return PopScope(
       canPop: !_isMerging,
       child: ToolbarScreen(
@@ -142,9 +139,9 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                     ActionButton(
                       'Merge into ${pullRequest.destinationBranch}',
                       isBusy: _isMerging,
-                      onPressed: hasConflicts
-                          ? null
-                          : () => _merge(pullRequest, strategy!),
+                      onPressed: canMerge
+                          ? () => _merge(pullRequest, strategy!)
+                          : null,
                     ),
                   ],
                 ),
@@ -301,8 +298,7 @@ class _Section extends StatelessWidget {
   );
 }
 
-/// Approvals, builds and conflicts. Only conflicts stop a merge here. The Git
-/// site decides about the rest.
+/// Approvals, builds and conflicts, and whether it is a draft.
 class _Summary extends ConsumerWidget {
   const _Summary(this.pullRequest);
 
@@ -328,6 +324,7 @@ class _Summary extends ConsumerWidget {
     ) = context.colors;
     final facts = [
       switch (state) {
+        PullRequestState.open when pullRequest.isDraft => ('Draft', unsure),
         PullRequestState.open => null,
         PullRequestState.merged => ('Already merged', good),
         PullRequestState.declined => ('Declined', bad),
@@ -356,7 +353,8 @@ class _Summary extends ConsumerWidget {
           true => ('Merge conflicts', bad),
           false => ('No conflicts', good),
         },
-      if (checks?.isBlocked ?? false) ('Blocked by a merge rule', bad),
+      if (!pullRequest.isDraft && (checks?.isBlocked ?? false))
+        ('Blocked by a merge rule', bad),
     ];
     return _Section(
       children: [

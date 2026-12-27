@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pr_eagle/app/widgets/action_button.dart';
 import 'package:pr_eagle/app/widgets/change_counts.dart';
 import 'package:pr_eagle/core/models.dart';
 import 'package:pr_eagle/features/comments/comments.dart';
@@ -13,6 +14,7 @@ import 'package:pr_eagle/features/pull_request_overview/pull_request_screen.dart
 import 'package:pr_eagle/features/review_actions/merge_screen.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
+import 'package:pr_eagle/git_providers/providers.dart';
 
 import '../support/app.dart';
 
@@ -149,6 +151,10 @@ class _Provider extends DemoGitProvider {
     'edit pull request',
     () => super.editPullRequest(id, title: title, description: description),
   );
+
+  @override
+  Future<void> setDraft(PullRequestId id, {required bool isDraft}) =>
+      _send('draft $isDraft', () => super.setDraft(id, isDraft: isDraft));
 }
 
 void main() {
@@ -1492,6 +1498,8 @@ void main() {
       expect(find.text('You'), findsNothing);
       await approve(tester);
       expect(find.text('You'), findsOne);
+      // A draft cannot be merged.
+      await tapText(tester, 'Mark as ready');
       // The history of the branch has the real name.
       await tester.tap(find.text('Merge'));
       await tester.pumpAndSettle();
@@ -1715,6 +1723,139 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(MergeScreen), findsNothing);
       await waitForMessage(tester);
+    });
+  });
+
+  group('a draft', () {
+    ActionButton mergeButton(WidgetTester tester) =>
+        tester.widget(find.widgetWithText(ActionButton, 'Merge'));
+
+    testWidgets('can be made and marked as ready', (tester) async {
+      await open(tester);
+      expect(mergeButton(tester).onPressed, isNotNull);
+      provider.gate = Completer();
+      await tapTwice(tester, find.text('Convert to draft'));
+      expect(find.textContaining('· Draft'), findsNothing);
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(provider.sent, ['draft true']);
+      expect(find.textContaining('· Draft'), findsOne);
+      expect(find.text('Convert to draft'), findsNothing);
+      // The Git site would refuse to merge it.
+      expect(mergeButton(tester).onPressed, isNull);
+
+      // The list knows it too.
+      await tapTip(tester, 'Back');
+      expect(find.text('Drafts 3'), findsOne);
+      expect(find.text('Draft'), findsOne);
+      await tapText(tester, 'Retry failed webhooks');
+
+      await tapText(tester, 'Mark as ready');
+      expect(provider.sent, ['draft true', 'draft false']);
+      expect(find.textContaining('· Draft'), findsNothing);
+      expect(find.text('Convert to draft'), findsOne);
+      expect(mergeButton(tester).onPressed, isNotNull);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('leaves the list of drafts when it is ready', (tester) async {
+      provider = _Provider();
+      await openApp(tester, provider: provider);
+      await tapText(tester, 'Drafts 2');
+      await tapText(tester, 'Split settings page');
+      await tapText(tester, 'Mark as ready');
+      await tapTip(tester, 'Back');
+      expect(find.text('Drafts 1'), findsOne);
+      expect(find.text('Split settings page into sections'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('that could not be made is told', (tester) async {
+      await open(tester);
+      provider.sendFailure = const GitException(
+        GitFailure.refused,
+        'Only the author can do this.',
+      );
+      await tapText(tester, 'Convert to draft');
+      expect(
+        find.text(
+          'billing-api #482 was not made a draft. Only the author can do this.',
+        ),
+        findsOne,
+      );
+      expect(find.text('Convert to draft'), findsOne);
+      await waitForMessage(tester);
+
+      // A lost answer is no failure.
+      provider
+        ..sendFailure = null
+        ..losesAnswers = true;
+      await tapText(tester, 'Convert to draft');
+      expect(find.text('Mark as ready'), findsOne);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('is no failure when only the check after it fails', (
+      tester,
+    ) async {
+      await open(tester);
+      provider
+        ..losesAnswers = true
+        ..failsNextDetails = 1;
+      await tapText(tester, 'Convert to draft');
+      expect(find.text('Mark as ready'), findsOne);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('that cannot load again says so', (tester) async {
+      await open(tester);
+      provider.failsDetails = true;
+      await tapText(tester, 'Convert to draft');
+      expect(find.text('Latest version'), findsOne);
+      expect(find.byType(SnackBar), findsNothing);
+      provider.failsDetails = false;
+      await tapText(tester, 'Could not load. Try again');
+      expect(find.text('Mark as ready'), findsOne);
+    });
+
+    testWidgets('is made also when the user leaves', (tester) async {
+      await open(tester);
+      provider.gate = Completer();
+      await tester.tap(find.text('Convert to draft'));
+      await tester.pump();
+      await tapTip(tester, 'Back');
+      provider.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Drafts 3'), findsOne);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('cannot be merged when it becomes one meanwhile', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.text('Merge'));
+      await tester.pumpAndSettle();
+      await provider.setDraft(_id, isDraft: true);
+      ProviderScope.containerOf(
+        tester.element(find.byType(MergeScreen)),
+      ).invalidate(pullRequestProvider(_id));
+      await tester.pumpAndSettle();
+      expect(find.text('Draft'), findsOne);
+      expect(find.text('Blocked by a merge rule'), findsNothing);
+      final button = find.widgetWithText(ActionButton, 'Merge into main');
+      expect(tester.widget<ActionButton>(button).onPressed, isNull);
+    });
+
+    testWidgets('has no button once it is closed', (tester) async {
+      await open(tester);
+      await provider.decline(_id);
+      ProviderScope.containerOf(
+        tester.element(find.byType(PullRequestScreen)),
+      ).invalidate(pullRequestProvider(_id));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Declined'), findsOne);
+      expect(find.text('Convert to draft'), findsNothing);
     });
   });
 

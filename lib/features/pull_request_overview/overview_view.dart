@@ -10,6 +10,7 @@ import '../../core/age.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
 import '../comments/comments.dart';
+import '../review_actions/draft_button.dart';
 import '../review_actions/review_actions.dart';
 import 'pull_request_title.dart';
 
@@ -64,7 +65,10 @@ class OverviewView extends ConsumerWidget {
             children: [
               PullRequestTitle(pullRequest.title),
               Branches(pullRequest),
-              _Opened(pullRequest),
+              if (pullRequest.state == PullRequestState.open)
+                Ends(_Opened(pullRequest), DraftButton(pullRequest))
+              else
+                _Opened(pullRequest),
               if (description.isEmpty)
                 Text(
                   'No description.',

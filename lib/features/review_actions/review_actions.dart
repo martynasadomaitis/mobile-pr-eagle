@@ -8,8 +8,9 @@ import '../../git_providers/providers.dart';
 import '../../git_providers/session.dart';
 import '../comments/comments.dart';
 
-/// Approves, declines and merges a pull request. Its value is the approval that
-/// the user gave or took back, until the pull request has loaded with it.
+/// Approves, declines and merges a pull request, or changes whether it is a
+/// draft. Its value is the approval that the user gave or took back, until the
+/// pull request has loaded with it.
 final reviewActionsProvider = NotifierProvider.autoDispose
     .family<ReviewActions, bool?, PullRequestId>(ReviewActions.new);
 
@@ -38,6 +39,14 @@ class DeclineReason {
   /// The reason that was posted, although declining failed after it.
   String? _posted;
 }
+
+/// Whether nothing is known that surely stops a merge. The Git site decides
+/// about the rest.
+bool mayMerge(WidgetRef ref, PullRequest pullRequest) =>
+    pullRequest.state == PullRequestState.open &&
+    !pullRequest.isDraft &&
+    !(ref.watch(mergeChecksProvider(pullRequest.id)).current?.hasConflicts ??
+        false);
 
 const _newCommits = GitException(
   GitFailure.conflict,
@@ -106,7 +115,7 @@ class ReviewActions extends Notifier<bool?> {
   }
 
   /// Posts the [DeclineReason] as a comment first, unless it is empty.
-  Future<void> decline() => _endWith(PullRequestState.declined, () async {
+  Future<void> decline() => _send(_isIn(PullRequestState.declined), () async {
     final kept = ref.read(declineReasonProvider(id));
     final reason = kept.text.trim();
     if (reason.isNotEmpty && reason != kept._posted) {
@@ -123,11 +132,33 @@ class ReviewActions extends Notifier<bool?> {
 
   Future<MergeResult> merge(MergeChoices choices) async {
     final shown = _shownCommit;
-    final result = await _endWith(PullRequestState.merged, () async {
+    final result = await _send(_isIn(PullRequestState.merged), () async {
       await _expectNothingNew(shown);
       return await _provider.merge(id, choices);
     });
     return result ?? MergeResult.merged;
+  }
+
+  /// Completes when the pull request has loaded with the change.
+  Future<void> setDraft(bool isDraft) async {
+    bool isDone(PullRequest now) => now.isDraft == isDraft;
+    try {
+      await _send(isDone, () => _provider.setDraft(id, isDraft: isDraft));
+    } on Object {
+      // This can load although the check after the error did not.
+      final now = await _loaded();
+      if (now == null || !isDone(now)) rethrow;
+    }
+    await _loaded();
+  }
+
+  /// What the screen shows next, or null when it says that this failed.
+  Future<PullRequest?> _loaded() async {
+    try {
+      return await ref.read(pullRequestProvider(id).future);
+    } on Object {
+      return null;
+    }
   }
 
   /// Throws when the author has pushed commits that the user does not know
@@ -141,9 +172,12 @@ class ReviewActions extends Notifier<bool?> {
     throw _newCommits;
   }
 
-  /// Gives null when the answer got lost, but the pull request is in [state].
-  Future<T?> _endWith<T>(
-    PullRequestState state,
+  static bool Function(PullRequest) _isIn(PullRequestState state) =>
+      (now) => now.state == state;
+
+  /// Gives null when the answer got lost, but the pull request [isDone].
+  Future<T?> _send<T>(
+    bool Function(PullRequest now) isDone,
     Future<T> Function() send,
   ) async {
     final link = ref.keepAlive();
@@ -152,7 +186,8 @@ class ReviewActions extends Notifier<bool?> {
       await _sendingApproval;
       return await send();
     } on Object {
-      if ((await _load())?.state != state) rethrow;
+      final now = await _load();
+      if (now == null || !isDone(now)) rethrow;
       return null;
     } finally {
       _loadAgain();

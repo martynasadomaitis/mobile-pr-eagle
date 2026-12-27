@@ -188,17 +188,27 @@ class FakeBitbucket {
           'title': String title,
           'description': String description,
           'reviewers': List<dynamic> reviewers,
+          'draft': bool isDraft,
+          'close_source_branch': bool deletesBranch,
         } = body();
         if (reviewers.length != now.reviewers.where((r) => r.isAsked).length) {
           return _error(400, 'This would remove reviewers');
         }
+        if (deletesBranch != now.deletesSourceBranch) {
+          return _error(400, 'This would change what happens to the branch');
+        }
         await demo.editPullRequest(id, title: title, description: description);
+        await demo.setDraft(id, isDraft: isDraft);
         return _json({});
       case ('GET', ['mergeability', 'checks']):
-        final (:approvalsNeeded, :hasConflicts, isBlocked: _) = await demo
+        final (:approvalsNeeded, :hasConflicts, :isBlocked) = await demo
             .mergeChecks(id);
         return _page(request, [
-          {'type': 'pullrequest_state_check', 'status': 'PASSED'},
+          {
+            'type': 'pullrequest_state_check',
+            'status': isBlocked ? 'FAILED' : 'PASSED',
+            'blocking': isBlocked,
+          },
           {
             'type': 'git_mergeability_check',
             'status': hasConflicts! ? 'FAILED' : 'PASSED',

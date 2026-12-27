@@ -115,6 +115,20 @@ void main() {
     });
   }
 
+  testWidgets('a draft', (tester) async {
+    await openApp(tester);
+    await tapText(tester, 'Drafts 2');
+    await expectLater(
+      find.byType(PrEagleApp),
+      matchesGoldenFile('images/list_drafts.png'),
+    );
+    await tapText(tester, 'Split settings page');
+    await expectLater(
+      find.byType(PrEagleApp),
+      matchesGoldenFile('images/overview_draft.png'),
+    );
+  });
+
   testWidgets('the dark theme', (tester) async {
     Future<void> expectImage(String name) => expectLater(
       find.byType(PrEagleApp),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/features/pull_request_list/pull_request_list_screen.dart';
+import 'package:pr_eagle/git_providers/providers.dart';
 
 import '../../support/app.dart';
 
@@ -45,6 +47,42 @@ void main() {
     await choose(tester, 'Mine');
     await openApp(tester, isRestart: true);
     expect(selected(tester), startsWith('Mine'));
+  });
+
+  testWidgets('the tab that shows is in sight, also in large text', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await openApp(tester);
+    await choose(tester, 'All open');
+    await openApp(tester, isRestart: true);
+    final pill = tester.getRect(find.textContaining('All open'));
+    expect(pill.left, greaterThanOrEqualTo(0));
+    expect(pill.right, lessThanOrEqualTo(portrait.width));
+  });
+
+  testWidgets('the tabs stay where the user scrolled them', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await openApp(tester);
+    final reviewing = find.textContaining('Reviewing');
+    final start = tester.getRect(reviewing).left;
+    // It is in sight already.
+    await tapText(tester, 'Mine');
+    expect(tester.getRect(reviewing).left, start);
+
+    // Now the chosen one leaves the screen.
+    await tapText(tester, 'Reviewing');
+    await tester.drag(reviewing, const Offset(-150, 0));
+    await tester.pumpAndSettle();
+    final scrolled = tester.getRect(reviewing).left;
+    expect(scrolled, lessThan(start - 50));
+    ProviderScope.containerOf(
+      tester.element(reviewing),
+    ).invalidate(pullRequestsProvider);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(reviewing).left, scrolled);
   });
 
   testWidgets('a phone that cannot store anything is fine', (tester) async {

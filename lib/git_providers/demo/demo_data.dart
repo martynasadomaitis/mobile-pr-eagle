@@ -48,6 +48,7 @@ List<DemoPullRequest> buildDemoData(DateTime now) {
     List<Reviewer> reviewers = const [],
     String description = '',
     int comments = 0,
+    bool isDraft = false,
     List<MergeStrategy> strategies = const [
       MergeStrategy.squash,
       MergeStrategy.mergeCommit,
@@ -62,6 +63,7 @@ List<DemoPullRequest> buildDemoData(DateTime now) {
     sourceBranch: branch,
     destinationBranch: 'main',
     commit: 'c0ffee$number',
+    isDraft: isDraft,
     reviewers: reviewers,
     commentCount: comments,
     mergeStrategies: strategies,
@@ -266,6 +268,7 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         branch: 'feature/settings-sections',
         reviewers: const [Reviewer(rasa, _changes), Reviewer(asta)],
         comments: 11,
+        isDraft: true,
       ),
       files: [
         generatedFile('src/settings/Page.tsx', 40, 255, comments: 11),
@@ -343,6 +346,7 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         by: me,
         age: const Duration(days: 45),
         branch: 'feature/nightly',
+        isDraft: true,
         strategies: MergeStrategy.values,
       ),
       builds: const [],

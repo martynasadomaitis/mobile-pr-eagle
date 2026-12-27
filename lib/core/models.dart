@@ -81,7 +81,7 @@ class PullRequest {
   final DateTime createdOn;
   final PullRequestState state;
 
-  /// Whether the author has not asked for a review yet.
+  /// Whether the author has not asked for a review yet. It cannot be merged.
   final bool isDraft;
   final String sourceBranch;
   final String destinationBranch;
@@ -134,6 +134,7 @@ class PullRequest {
     String? title,
     String? description,
     PullRequestState? state,
+    bool? isDraft,
     List<Reviewer>? reviewers,
     int? commentCount,
   }) => PullRequest(
@@ -143,7 +144,7 @@ class PullRequest {
     author: author,
     createdOn: createdOn,
     state: state ?? this.state,
-    isDraft: isDraft,
+    isDraft: isDraft ?? this.isDraft,
     sourceBranch: sourceBranch,
     destinationBranch: destinationBranch,
     commit: commit ?? this.commit,
