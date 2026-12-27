@@ -112,6 +112,24 @@ class FakeBitbucket {
           for (final file in await demo.changedFiles(revision))
             _changedFile(file, revision.id),
         ]);
+      // What the destination branch changed, compared from its side.
+      case ['repositories', _, _, 'diff', final workspace, final commits]
+          when commits.contains(':$_destinationCommit\r'):
+        if (query['topic'] != 'true') break;
+        final [repository, parted] = commits.split(':$_destinationCommit\r');
+        for (final each in await demo.pullRequests(PullRequestTab.all)) {
+          if (each.id.repository != '$workspace/$repository' ||
+              each.commit != parted) {
+            continue;
+          }
+          for (final file in await demo.changedFiles(each.revision)) {
+            if ((file.oldPath ?? file.path) != query['path']) continue;
+            return http.Response.bytes(
+              utf8.encode(await demo.destinationDiff(each.revision, file)),
+              200,
+            );
+          }
+        }
       case ['repositories', _, _, 'diff', ...]:
         final revision = _revision(query);
         final paths = request.url.queryParametersAll['path'];
@@ -195,7 +213,7 @@ class FakeBitbucket {
             },
         ]);
       case ('GET', [('diffstat' || 'conflicts') && final what]):
-        final commits = '${id.repository}:${now.commit}\rd35717a71074';
+        final commits = '${id.repository}:${now.commit}\r$_destinationCommit';
         return http.Response(
           '',
           302,
@@ -374,6 +392,8 @@ class FakeBitbucket {
       ],
     };
   }
+
+  static const _destinationCommit = 'd35717a71074';
 
   /// Where the branches parted, followed by the number of the pull request.
   static const _oldCommit = 'ba5e';

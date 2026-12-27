@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pr_eagle/core/conflicts.dart';
 import 'package:pr_eagle/core/diff.dart';
 import 'package:pr_eagle/core/models.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
@@ -342,6 +343,28 @@ void gitProviderTests(GitProvider Function() create) {
       expect(known, containsAll(conflicts));
     }
     expect(withConflicts, greaterThan(0));
+  });
+
+  test('tells what the destination branch changed in a file', () async {
+    final provider = create();
+    final all = await provider.pullRequests(PullRequestTab.all);
+    final id = all.firstWhere((each) => each.id.number == 1204).id;
+    final revision = (await provider.pullRequest(id)).revision;
+    final files = await provider.changedFiles(revision);
+    Future<FileConflicts> conflictsIn(String name) async {
+      final file = files.firstWhere((each) => each.name == name);
+      return findConflicts(
+        FileDiff.parse(await provider.fileDiff(revision, file)),
+        FileDiff.parse(await provider.destinationDiff(revision, file)),
+      );
+    }
+
+    final renamed = await conflictsIn('Icon.tsx');
+    expect(renamed.all, hasLength(2));
+    expect(renamed.all.first.others.join(), contains('tries'));
+    expect((await conflictsIn('names.min.json')).all, hasLength(1));
+    expect((await conflictsIn('Icon12.tsx')).isDeletedThere, isTrue);
+    expect((await conflictsIn('arrow.svg')).all, isEmpty);
   });
 
   test('merges what is ready, and tells why it does not merge', () async {

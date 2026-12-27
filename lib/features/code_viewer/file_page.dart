@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../core/conflicts.dart';
 import '../../core/diff.dart';
 import '../../core/highlight/highlighter.dart';
 import '../../core/models.dart';
@@ -56,6 +57,7 @@ FilePage fullPage(
   FileDiff diff,
   List<String> content, {
   List<List<HighlightToken>>? tokens,
+  FileConflicts? conflicts,
 }) {
   final added = <int>{};
   // Numbers of the lines that removed lines came before.
@@ -80,6 +82,7 @@ FilePage fullPage(
         number: number,
         kind: added.contains(number) ? LineKind.added : LineKind.context,
         spans: _spans(tokens, number),
+        conflict: conflicts?.at(newNumber: number),
         removedAbove: removed.contains(number),
         removedBelow:
             number == content.length && removed.contains(content.length + 1),
@@ -95,6 +98,7 @@ FilePage unifiedPage(
   FileDiff diff, {
   List<String>? content,
   List<List<HighlightToken>>? tokens,
+  FileConflicts? conflicts,
   Map<int, Shown> shown = const {},
   bool showsAll = false,
 }) {
@@ -112,7 +116,7 @@ FilePage unifiedPage(
             if (_isNew(line)) FileSide.now,
           };
         }
-        lines.add(_line(diff, line, tokens));
+        lines.add(_line(diff, line, tokens, conflicts));
     }
   }
   return FilePage(lines, gaps: gaps, unfinished: unfinished);
@@ -123,6 +127,7 @@ FilePage sideBySidePage(
   FileDiff diff, {
   List<String>? content,
   List<List<HighlightToken>>? tokens,
+  FileConflicts? conflicts,
   Map<int, Shown> shown = const {},
   bool showsAll = false,
 }) {
@@ -138,9 +143,11 @@ FilePage sideBySidePage(
     };
     if (ends.isNotEmpty) unfinished[newLines.length] = ends;
     oldLines.add(
-      before == null ? null : _line(diff, before, tokens, isOld: true),
+      before == null
+          ? null
+          : _line(diff, before, tokens, conflicts, isOld: true),
     );
-    newLines.add(after == null ? null : _line(diff, after, tokens));
+    newLines.add(after == null ? null : _line(diff, after, tokens, conflicts));
   }
 
   void addChanges() {
@@ -179,12 +186,14 @@ FilePage sideBySidePage(
 CodeLine _line(
   FileDiff diff,
   DiffLine line,
-  List<List<HighlightToken>>? tokens, {
+  List<List<HighlightToken>>? tokens,
+  FileConflicts? conflicts, {
   bool isOld = false,
 }) => CodeLine(
   line.text,
   number: isOld ? line.oldNumber : line.newNumber ?? line.oldNumber,
   kind: line.kind,
+  conflict: conflicts?.at(oldNumber: line.oldNumber, newNumber: line.newNumber),
   spans: _spans(
     tokens,
     line.newNumber,

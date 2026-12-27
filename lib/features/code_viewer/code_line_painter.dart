@@ -308,11 +308,14 @@ class CodeRowPainter extends CustomPainter {
       );
     }
 
-    paint.color = _lit(switch (tint) {
-      LineKind.context => _colors.gutter,
-      LineKind.added => _colors.addedGutter,
-      LineKind.removed => _colors.removedGutter,
-    });
+    final hasConflict = line.conflict != null;
+    paint.color = hasConflict
+        ? AppColors.beak
+        : _lit(switch (tint) {
+            LineKind.context => _colors.gutter,
+            LineKind.added => _colors.addedGutter,
+            LineKind.removed => _colors.removedGutter,
+          });
     canvas.drawRect(
       Rect.fromLTWH(0, 0, metrics.numberWidth, size.height),
       paint,
@@ -345,7 +348,10 @@ class CodeRowPainter extends CustomPainter {
       canvas.drawRect(removed.translate(0, size.height - 3.5), paint);
     }
     if (line.number case final number?) {
-      final label = cache.gutter('$number', _colors.number);
+      final label = cache.gutter(
+        '$number',
+        hasConflict ? AppColors.onBright : _colors.number,
+      );
       label.paint(
         canvas,
         Offset(

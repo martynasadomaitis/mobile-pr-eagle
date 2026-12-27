@@ -263,6 +263,18 @@ void main() {
     await expectImage('one_line_wrapped');
     await back();
 
+    await open('Icon.tsx');
+    await tester.tap(find.text('Show theirs').first);
+    await tester.pumpAndSettle();
+    await expectImage('conflict_portrait');
+    await tapText(tester, 'Hide');
+    tester.view.physicalSize = landscape;
+    await tester.pumpAndSettle();
+    await expectImage('conflict_landscape');
+    tester.view.physicalSize = portrait;
+    await tester.pumpAndSettle();
+    await back();
+
     await open('arrow.svg');
     await expectImage('svg_image');
     await tapText(tester, 'Diff');

@@ -98,8 +98,6 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
     final conflicts =
         ref.watch(conflictingFilesProvider(widget.id)).current ??
         const <String>{};
-    bool hasConflict(ChangedFile file) =>
-        conflicts.contains(file.path) || conflicts.contains(file.oldPath);
     final query = _query.trim().toLowerCase();
     final rows = query.isEmpty
         ? buildFileTree(files, collapsed: _collapsed)
@@ -163,7 +161,7 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
                     scroll: _sideways,
                     onOverflow: (by) => _onOverflow(keyOf(row), by),
                     isOpen: !_collapsed.contains(row.path),
-                    hasConflict: row.files.any(hasConflict),
+                    hasConflict: row.files.any((file) => file.isIn(conflicts)),
                     isReviewed: _reviewedOf(row, reviewed),
                     onReviewed: reviewed == null
                         ? null
@@ -184,7 +182,7 @@ class _FileTreeViewState extends ConsumerState<FileTreeView> {
                     depth: query.isEmpty ? row.depth : 0,
                     showFolder: query.isNotEmpty,
                     commentCount: comments[row.file.path] ?? 0,
-                    hasConflict: hasConflict(row.file),
+                    hasConflict: row.file.isIn(conflicts),
                     isReviewed: reviewed?.contains(row.file) ?? false,
                     onReviewed: reviewed == null
                         ? null

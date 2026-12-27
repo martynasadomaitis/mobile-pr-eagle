@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../core/conflicts.dart';
 import '../../core/diff.dart';
 
 export '../../core/diff.dart' show LineKind, TextPart;
@@ -28,6 +29,7 @@ class CodeLine {
     this.removedAbove = false,
     this.removedBelow = false,
     this.findNewParts,
+    this.conflict,
   });
 
   static const _tabWidth = 4;
@@ -41,6 +43,9 @@ class CodeLine {
   /// Whether lines that are not shown were removed next to this one.
   final bool removedAbove;
   final bool removedBelow;
+
+  /// The merge conflict that this line is part of, if any.
+  final Conflict? conflict;
 
   /// Finds [newParts]. It takes some time, so only lines on screen need it.
   final List<TextPart> Function()? findNewParts;

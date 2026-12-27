@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -9,6 +10,7 @@ import '../../app/theme.dart';
 import '../../app/widgets/scroll_to_show.dart';
 import '../../app/widgets/sideways.dart';
 import '../../app/widgets/toolbar.dart';
+import '../../core/conflicts.dart';
 import 'change_track.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
@@ -255,6 +257,9 @@ class CodeViewState extends State<CodeView>
   /// before the first one where removed lines are not shown.
   late List<(int, int, LineKind)> _changeParts;
 
+  /// First and last line of every merge conflict.
+  late List<(int, int)> _conflicts;
+
   /// The change the arrows went to last. Cleared when the reader scrolls.
   int? _currentChange;
 
@@ -360,7 +365,16 @@ class CodeViewState extends State<CodeView>
         // Usually only colours have arrived, so the arrows go on from here.
         final current = _currentChange, flashed = _flashed;
         final count = _changes.length;
-        oldWidget.wraps == widget.wraps ? replace() : _keepingPlace(replace);
+        // Merge conflicts bring a row with them.
+        final isSteady =
+            oldWidget.wraps == widget.wraps &&
+            (!_scrollY.hasClients ||
+                _y <= 0 ||
+                setEquals(
+                  oldWidget.insets.keys.toSet(),
+                  widget.insets.keys.toSet(),
+                ));
+        isSteady ? replace() : _keepingPlace(replace);
         if (_changes.length == count) {
           _currentChange = current;
           _flashed = flashed;
@@ -655,6 +669,7 @@ class CodeViewState extends State<CodeView>
   void _findChanges() {
     _changes = [];
     _changeParts = [];
+    _conflicts = [];
     _currentChange = null;
     _flashed = null;
     void addPart(int first, int last, LineKind kind) {
@@ -675,7 +690,18 @@ class CodeViewState extends State<CodeView>
         if (line.removedBelow) addPart(row + 1, row, LineKind.removed);
       }
     }
+    Conflict? before;
     for (var row = 0; row < widget.lines.length; row++) {
+      final conflict = columns
+          .map((lines) => lines[row]?.conflict)
+          .nonNulls
+          .firstOrNull;
+      if (conflict != null) {
+        conflict == before
+            ? _conflicts.last = (_conflicts.last.$1, row)
+            : _conflicts.add((row, row));
+      }
+      before = conflict;
       if (!columns.any((lines) => lines[row]?.isChanged ?? false)) continue;
       if (_changes.isNotEmpty && _changes.last.$2 == row - 1) {
         _changes.last = (_changes.last.$1, row);
@@ -798,6 +824,14 @@ class CodeViewState extends State<CodeView>
           top: (row < 0 ? widget.topInset : _bottomOfRow(row)) / height,
           isResolved: isResolved,
         ),
+    ];
+  }
+
+  List<TrackWindow> _trackConflicts() {
+    final height = math.max(_contentHeight, _viewport.height);
+    return [
+      for (final (first, last) in _conflicts)
+        (top: _topOfRow(first) / height, bottom: _bottomOfRow(last) / height),
     ];
   }
 
@@ -1477,6 +1511,7 @@ class CodeViewState extends State<CodeView>
                   moved: Listenable.merge([_scrollY, _layoutChanged]),
                   marks: _trackMarks,
                   comments: _trackComments,
+                  conflicts: _trackConflicts,
                   window: _trackWindow,
                   onSeek: _seek,
                   onSeekEnd: _endControlDrag,
@@ -1674,11 +1709,13 @@ class CodeViewState extends State<CodeView>
     label: {
       for (final lines in _rows.columns)
         if (lines[piece.row] case final line?)
-          switch (line.kind) {
-            LineKind.context => _spoken(line, piece),
-            LineKind.added => 'Added: ${_spoken(line, piece)}',
-            LineKind.removed => 'Removed: ${_spoken(line, piece)}',
-          },
+          (line.conflict == null ? '' : 'In conflict. ') +
+              switch (line.kind) {
+                LineKind.context => '',
+                LineKind.added => 'Added: ',
+                LineKind.removed => 'Removed: ',
+              } +
+              _spoken(line, piece),
     }.join('\n'),
     customSemanticsActions: {
       if (widget.onComment case final onComment?)

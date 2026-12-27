@@ -24,8 +24,9 @@ class DemoPullRequest {
   final List<BuildResult> builds;
   final int? approvalsNeeded;
 
-  /// The paths of files that conflict with the destination branch.
-  final Set<String> conflicts;
+  /// The files that conflict with the destination branch, by their old path. It
+  /// has replaced a word in each, or deleted those without one.
+  final Map<String, ({String word, String now})?> conflicts;
   bool get hasConflicts => conflicts.isNotEmpty;
 
   /// Finds places for comments, which takes a while in a long file.
@@ -328,10 +329,9 @@ const byRate = groupBy(lines, (line) => line.vatRate);
       ],
       builds: const [],
       conflicts: const {
-        'assets/icons/names.min.json',
-        // Its name before the change.
-        'src/icons/old/Icon.tsx',
-        'src/icons/generated/Icon12.tsx',
+        'assets/icons/names.min.json': (word: 'bin', now: 'rubbish'),
+        'src/icons/old/Icon.tsx': (word: 'retry', now: 'tries'),
+        'src/icons/generated/Icon12.tsx': null,
       },
     ),
     DemoPullRequest(

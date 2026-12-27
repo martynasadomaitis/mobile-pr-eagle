@@ -35,6 +35,10 @@ abstract interface class GitProvider {
   /// open pull request. The other branch can have given one another name.
   Future<Set<String>> conflictingFiles(PullRequestId id);
 
+  /// What the destination branch changed in a file since the branches parted,
+  /// like [fileDiff]. Empty when it did not change the file.
+  Future<String> destinationDiff(Revision revision, ChangedFile file);
+
   /// The files that the pull request changed up to this commit.
   Future<List<ChangedFile>> changedFiles(Revision revision);
 

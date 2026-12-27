@@ -271,7 +271,12 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
           );
     return CodeToolbar(
       title: file.name,
-      subtitle: _Subtitle(file),
+      subtitle: _Subtitle(
+        file,
+        hasConflict: file.isIn(
+          ref.watch(conflictingFilesProvider(widget.id)).current ?? const {},
+        ),
+      ),
       controller: _controller,
       canZoom: hasCode,
       actions: [
@@ -381,11 +386,13 @@ class _FileBar extends StatelessWidget {
   }
 }
 
-/// Line counts and folder of a file, below its name.
+/// Whether a file has merge conflicts, its line counts and its folder. Below
+/// its name.
 class _Subtitle extends StatelessWidget {
-  const _Subtitle(this.file);
+  const _Subtitle(this.file, {required this.hasConflict});
 
   final ChangedFile file;
+  final bool hasConflict;
 
   @override
   Widget build(BuildContext context) {
@@ -395,6 +402,14 @@ class _Subtitle extends StatelessWidget {
     return Text.rich(
       TextSpan(
         children: [
+          if (hasConflict)
+            const TextSpan(
+              text: 'Conflict  ',
+              style: TextStyle(
+                color: AppColors.beak,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           if (!file.isBinary) ...[
             TextSpan(
               text: '+$added',

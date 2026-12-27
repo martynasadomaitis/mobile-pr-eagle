@@ -47,6 +47,17 @@ class _ChangingProvider extends DemoGitProvider {
   (String, String)? documents;
   bool bytesAreTooLarge = false;
 
+  /// Makes the changes of the destination branch fail to load.
+  bool failsDestination = false;
+  Duration destinationDelay = Duration.zero;
+
+  @override
+  Future<String> destinationDiff(Revision revision, ChangedFile file) async {
+    await Future<void>.delayed(destinationDelay);
+    if (failsDestination) throw const GitException(GitFailure.offline);
+    return super.destinationDiff(revision, file);
+  }
+
   /// Other files of the repository, by path, before and after the change.
   Map<String, (Uint8List?, Uint8List?)>? repository;
 
@@ -916,6 +927,124 @@ void main() {
       expect(find.byTooltip(tip), findsOne);
     }
     expect(find.text('Image'), findsOne);
+  });
+
+  group('merge conflicts', () {
+    const icons = 'Rename every icon';
+    int marked(WidgetTester tester) =>
+        code(tester).lines.where((line) => line?.conflict != null).length;
+
+    testWidgets('are marked, with what the other branch has', (tester) async {
+      await openFile(tester, 'Icon.tsx', pullRequest: icons);
+      expect(find.textContaining('Conflict  '), findsOne);
+      final lines = code(tester).lines;
+      expect(marked(tester), inInclusiveRange(10, 16));
+      expect(
+        lines.where((line) => line!.kind == LineKind.context),
+        everyElement(
+          isA<CodeLine>().having((it) => it.conflict, 'conflict', isNull),
+        ),
+      );
+      expect(find.text('Conflict with main'), findsNWidgets(2));
+      expect(find.textContaining('tries'), findsNothing);
+      await tester.tap(find.text('Show theirs').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('tries'), findsOne);
+      await tapText(tester, 'Hide');
+      expect(find.textContaining('tries'), findsNothing);
+
+      // The other views have them too.
+      await tapText(tester, 'Full file');
+      expect(marked(tester), 12);
+      await tapText(tester, 'Diff');
+      await turnTo(tester, landscape);
+      expect(marked(tester), 12);
+      expect(
+        code(tester).oldLines!.where((line) => line?.conflict != null),
+        hasLength(4),
+      );
+      expect(tester.takeException(), isNull);
+
+      // This file has none.
+      await tester.tap(find.byTooltip('Next file'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Conflict  '), findsNothing);
+      expect(marked(tester), 0);
+    });
+
+    testWidgets('do not move the code when they load later', (tester) async {
+      final provider = _ChangingProvider()
+        ..destinationDelay = const Duration(seconds: 5);
+      await openApp(tester, provider: provider);
+      await tester.dragUntilVisible(
+        find.textContaining(icons),
+        find.byType(ListView),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, icons);
+      await tapText(tester, 'Files');
+      await tester.enterText(find.byType(TextField), 'Icon.tsx');
+      await tester.pumpAndSettle();
+      await tester.tap(fileRow('Icon.tsx'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // Past the first conflict, on a screen that leaves enough to scroll.
+      tester.view.physicalSize = const Size(390, 440);
+      await tester.pump(const Duration(milliseconds: 100));
+      final gap = find.text('Show 24 unchanged lines', skipOffstage: false);
+      await tester.dragFrom(
+        const Offset(200, 350),
+        Offset(0, 130 - tester.getCenter(gap).dy),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(marked(tester), 0);
+      final before = tester.getCenter(gap).dy;
+      expect(before, inInclusiveRange(80, 300));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(marked(tester), greaterThan(0));
+      expect(tester.getCenter(gap).dy, closeTo(before, 1));
+    });
+
+    testWidgets('say when the other branch deleted the file', (tester) async {
+      await openFile(tester, 'Icon12.tsx', pullRequest: icons);
+      expect(
+        find.text('Conflict: main deleted or renamed this file.'),
+        findsOne,
+      );
+      expect(marked(tester), 0);
+    });
+
+    testWidgets('can load again', (tester) async {
+      final provider = _ChangingProvider()..failsDestination = true;
+      await openFile(
+        tester,
+        'Icon.tsx',
+        pullRequest: icons,
+        provider: provider,
+      );
+      expect(find.text('The merge conflicts could not load.'), findsOne);
+      expect(marked(tester), 0);
+      provider.failsDestination = false;
+      await tapText(tester, 'Try again');
+      expect(find.text('Conflict with main'), findsWidgets);
+    });
+
+    testWidgets('fit a small phone', (tester) async {
+      await openFile(tester, 'Icon.tsx', pullRequest: icons, textScale: 2);
+      await turnTo(tester, const Size(320, 568));
+      await tester.dragUntilVisible(
+        find.text('Show theirs'),
+        find.byType(CodeView),
+        const Offset(0, -100),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show theirs').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('images', () {

@@ -82,7 +82,19 @@ class DemoGitProvider implements GitProvider {
 
   @override
   Future<Set<String>> conflictingFiles(PullRequestId id) =>
-      _respond(() => _demo(id).conflicts);
+      _respond(() => _demo(id).conflicts.keys.toSet());
+
+  @override
+  Future<String> destinationDiff(Revision revision, ChangedFile file) =>
+      _respond(() {
+        final demo = _demo(revision.id);
+        final path = file.oldPath ?? file.path;
+        if (!demo.conflicts.containsKey(path)) return '';
+        return _findFile(
+          revision.id,
+          file,
+        ).destinationDiff(demo.conflicts[path]);
+      });
 
   @override
   Future<List<ChangedFile>> changedFiles(Revision revision) =>

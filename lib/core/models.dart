@@ -237,6 +237,11 @@ class ChangedFile {
   bool get isMarkdown =>
       const {'md', 'markdown', 'mdown', 'mkd'}.contains(_extension);
 
+  /// Whether one of [paths] is this file, by its name before or after the
+  /// change.
+  bool isIn(Set<String> paths) =>
+      paths.contains(path) || paths.contains(oldPath);
+
   bool hasVersion(FileSide side) =>
       change != (side == FileSide.old ? FileChange.added : FileChange.deleted);
 

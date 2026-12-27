@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../app/theme.dart';
 import 'code_colors.dart';
 import 'code_document.dart';
 
@@ -11,18 +12,20 @@ typedef TrackMark = ({double top, double bottom, LineKind kind});
 /// Where comments are, as a fraction of the whole file's height.
 typedef TrackComment = ({double top, bool isResolved});
 
-/// The part of the file on screen, as fractions of the whole file's height.
+/// A part of the file, such as the one on screen, as fractions of the whole file's height.
 typedef TrackWindow = ({double top, double bottom});
 
 /// The vertical scrollbar. Its track shows where the changes are: removed lines
 /// in the left lane in red, added lines in the right lane in green. A small
-/// speech bubble over both shows where comments are.
+/// speech bubble over both shows where comments are. Yellow behind both marks
+/// merge conflicts.
 class ChangeTrack extends StatelessWidget {
   const ChangeTrack({
     super.key,
     required this.moved,
     required this.marks,
     required this.comments,
+    required this.conflicts,
     required this.window,
     required this.onSeek,
     required this.onSeekEnd,
@@ -40,6 +43,7 @@ class ChangeTrack extends StatelessWidget {
   /// Read while painting, when the positions of all lines are up to date.
   final ValueGetter<List<TrackMark>> marks;
   final ValueGetter<List<TrackComment>> comments;
+  final ValueGetter<List<TrackWindow>> conflicts;
   final ValueGetter<TrackWindow> window;
 
   /// Called with the touched place as a fraction of the file's height.
@@ -73,6 +77,7 @@ class ChangeTrack extends StatelessWidget {
                 moved,
                 marks,
                 comments,
+                conflicts,
                 window,
                 context.codeColors,
               ),
@@ -89,12 +94,14 @@ class _TrackPainter extends CustomPainter {
     Listenable moved,
     this.marks,
     this.comments,
+    this.conflicts,
     this.window,
     this.colors,
   ) : super(repaint: moved);
 
   final ValueGetter<List<TrackMark>> marks;
   final ValueGetter<List<TrackComment>> comments;
+  final ValueGetter<List<TrackWindow>> conflicts;
   final ValueGetter<TrackWindow> window;
   final CodeColors colors;
 
@@ -115,6 +122,24 @@ class _TrackPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = colors.track;
     canvas.drawRect(Offset.zero & size, paint);
+
+    // Behind the marks of their lines, and a little larger.
+    paint.color = AppColors.beak;
+    for (final (:top, :bottom) in conflicts()) {
+      final height = math.min(
+        size.height,
+        math.max(_shortestMark, (bottom - top) * size.height) + 5,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(
+          0,
+          (top * size.height - 2.5).clamp(0, size.height - height),
+          size.width,
+          height,
+        ),
+        paint,
+      );
+    }
 
     for (final mark in marks()) {
       final top = mark.top * size.height;

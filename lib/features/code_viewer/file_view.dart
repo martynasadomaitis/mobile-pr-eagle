@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
 import '../../app/widgets/load_error.dart';
+import '../../core/conflicts.dart';
 import '../../core/diff.dart';
 import '../../core/models.dart';
 import '../../git_providers/providers.dart';
@@ -12,6 +13,7 @@ import '../comments/comment_thread_view.dart';
 import '../comments/comment_threads.dart';
 import '../comments/comments.dart';
 import 'code_view.dart';
+import 'conflict_row.dart';
 import 'file_page.dart';
 import 'file_versions.dart';
 import 'gap_row.dart';
@@ -82,6 +84,9 @@ class _FileViewState extends ConsumerState<FileView> {
 
   /// The threads whose replies show.
   final _openThreads = <String>{};
+
+  /// The merge conflicts whose other version shows, by their first old line.
+  final _openConflicts = <int>{};
 
   /// The resolved threads that the reader has opened.
   late final _unfolded = {?widget.openAt};
@@ -193,7 +198,17 @@ class _FileViewState extends ConsumerState<FileView> {
     final tokens = _isDeleted
         ? null
         : ref.watch(fileColorsProvider(widget.version)).value;
-    final source = (widget.layout, diff, content, tokens, _shown, showsAll);
+    final hasConflicts = _file.isIn(
+      ref.watch(conflictingFilesProvider(widget.version.revision.id)).current ??
+          const {},
+    );
+    final conflicts = hasConflicts
+        ? ref.watch(fileConflictsProvider(widget.version)).current
+        : null;
+    final source = (
+      (widget.layout, diff, content, tokens, _shown, showsAll),
+      conflicts,
+    );
     if (source != _builtFrom) {
       _builtFrom = source;
       _page = switch (widget.layout) {
@@ -201,6 +216,7 @@ class _FileViewState extends ConsumerState<FileView> {
           diff,
           content: content,
           tokens: tokens,
+          conflicts: conflicts,
           shown: _shown,
           showsAll: showsAll,
         ),
@@ -208,10 +224,11 @@ class _FileViewState extends ConsumerState<FileView> {
           diff,
           content: content,
           tokens: tokens,
+          conflicts: conflicts,
           shown: _shown,
           showsAll: showsAll,
         ),
-        _ => fullPage(diff, content!, tokens: tokens),
+        _ => fullPage(diff, content!, tokens: tokens, conflicts: conflicts),
       };
       _rows = LineRows(_page!, diff);
     }
@@ -234,7 +251,7 @@ class _FileViewState extends ConsumerState<FileView> {
       wraps: wraps,
       split: ref.watch(splitProvider),
       onSplit: ref.read(splitProvider.notifier).choose,
-      insets: _insets(page, placed),
+      insets: _insets(page, placed, hasConflicts: hasConflicts, wraps: wraps),
       comments: {
         for (final MapEntry(key: row, value: threads) in placed.entries)
           row: threads.every((each) => each.thread.isResolved),
@@ -273,12 +290,19 @@ class _FileViewState extends ConsumerState<FileView> {
 
   Map<int, Widget> _insets(
     FilePage page,
-    Map<int, List<PlacedThread>> threads,
-  ) {
+    Map<int, List<PlacedThread>> threads, {
+    required bool hasConflicts,
+    required bool wraps,
+  }) {
     final comments = commentsProvider(widget.version.revision.id);
     final insets = <int, List<Widget>>{
       if (ref.watch(comments).hasFailed)
-        -1: [_CommentsFailed(onRetry: () => ref.invalidate(comments))],
+        -1: [
+          _LoadFailed(
+            'The comments could not load.',
+            onRetry: () => ref.invalidate(comments),
+          ),
+        ],
     };
     void add(int row, Widget inset) => (insets[row] ??= []).add(inset);
     void addThreads({required bool atLines}) {
@@ -290,6 +314,7 @@ class _FileViewState extends ConsumerState<FileView> {
     }
 
     page.unfinished.forEach((row, sides) => add(row, FileEndNote(sides)));
+    if (hasConflicts) _addConflicts(page, add, wraps: wraps);
     addThreads(atLines: true);
     page.gaps.forEach(
       (row, gap) => add(
@@ -309,6 +334,64 @@ class _FileViewState extends ConsumerState<FileView> {
             ? widgets.single
             : Column(mainAxisSize: MainAxisSize.min, children: widgets),
     };
+  }
+
+  /// A row below every merge conflict, or a note above the code when there is
+  /// something else to say.
+  void _addConflicts(
+    FilePage page,
+    void Function(int row, Widget inset) add, {
+    required bool wraps,
+  }) {
+    final id = widget.version.revision.id;
+    final provider = fileConflictsProvider(widget.version);
+    final loaded = ref.watch(provider);
+    if (loaded.hasFailed) {
+      return add(
+        -1,
+        _LoadFailed(
+          'The merge conflicts could not load.',
+          onRetry: () => loadAgain(ref, id, provider),
+        ),
+      );
+    }
+    final conflicts = loaded.value;
+    if (conflicts == null) return;
+    final branch =
+        ref.watch(pullRequestProvider(id)).value?.destinationBranch ??
+        'the other branch';
+    if (conflicts.isDeletedThere) {
+      add(-1, ConflictNote('Conflict: $branch deleted or renamed this file.'));
+    } else if (conflicts.all.isEmpty) {
+      add(
+        -1,
+        ConflictNote('This file conflicts with $branch, but not in its lines.'),
+      );
+    }
+    final last = <Conflict, int>{
+      for (final lines in [?page.oldLines, page.lines])
+        for (final (row, line) in lines.indexed) ?line?.conflict: row,
+    };
+    for (final conflict in conflicts.all) {
+      // Without a line of its own, it is where lines were removed.
+      final row =
+          last[conflict] ??
+          _rows.after(FileSide.now, conflict.newFirst - 1).row;
+      add(
+        row,
+        ConflictRow(
+          conflict,
+          branch: branch,
+          wraps: wraps,
+          isOpen: _openConflicts.contains(conflict.oldFirst),
+          onToggle: () => setState(() {
+            if (!_openConflicts.remove(conflict.oldFirst)) {
+              _openConflicts.add(conflict.oldFirst);
+            }
+          }),
+        ),
+      );
+    }
   }
 
   Widget _thread(CommentThread thread, bool isAtLine) {
@@ -429,9 +512,10 @@ class _FileViewState extends ConsumerState<FileView> {
   }
 }
 
-class _CommentsFailed extends StatelessWidget {
-  const _CommentsFailed({required this.onRetry});
+class _LoadFailed extends StatelessWidget {
+  const _LoadFailed(this.text, {required this.onRetry});
 
+  final String text;
   final VoidCallback onRetry;
 
   @override
@@ -440,12 +524,7 @@ class _CommentsFailed extends StatelessWidget {
     padding: const EdgeInsets.only(left: 12, right: 5),
     child: Row(
       children: [
-        const Expanded(
-          child: Text(
-            'The comments could not load.',
-            style: TextStyle(fontSize: 13),
-          ),
-        ),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
         SmallButton('Try again', onPressed: onRetry),
       ],
     ),

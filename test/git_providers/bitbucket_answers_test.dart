@@ -507,6 +507,27 @@ void main() {
         site.requests.last,
         'GET /repositories/rasa/fork/src/c0ffee482/${file.path}',
       );
+      // What the other branch changed is the same comparison in reverse.
+      final asked = <Uri>[];
+      site.instead = (request) {
+        if (!request.url.path.contains('/diff/')) return null;
+        asked.add(request.url);
+        return http.Response('', 200);
+      };
+      expect(await provider.destinationDiff(revision, file), '');
+      site.instead = null;
+      expect(asked.single.pathSegments.skip(1), [
+        'repositories',
+        'rasa',
+        'fork',
+        'diff',
+        'acme-pay',
+        'billing-api:d35717a71074\rc0ffee482',
+      ]);
+      expect(asked.single.queryParameters, {
+        'topic': 'true',
+        'path': file.path,
+      });
       // Also one that did not change. The old ones are where the branches
       // parted.
       for (final (side, address) in [

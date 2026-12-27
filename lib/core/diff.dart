@@ -46,13 +46,16 @@ class DiffBlock {
 
 /// What changed in one file.
 class FileDiff {
-  FileDiff(this.blocks, {this.isBinary = false});
+  FileDiff(this.blocks, {this.isBinary = false, this.deletesFile = false});
 
   /// In the order of the file. Empty when only the name changed.
   final List<DiffBlock> blocks;
 
   /// Whether the file is not text. Git then says only that it changed.
   final bool isBinary;
+
+  /// Whether the file is gone after the change.
+  final bool deletesFile;
 
   static final _blockHeader = RegExp(
     r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@',
@@ -63,7 +66,7 @@ class FileDiff {
   factory FileDiff.parse(String source) {
     final lines = splitLines(source);
     final blocks = <DiffBlock>[];
-    var isBinary = false;
+    var isBinary = false, deletesFile = false;
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       // The next file.
@@ -72,6 +75,8 @@ class FileDiff {
         isBinary |=
             line == 'GIT binary patch' ||
             line.startsWith('Binary files ') && line.endsWith(' differ');
+        deletesFile |=
+            line == '+++ /dev/null' || line.startsWith('deleted file mode ');
         continue;
       }
       final header = _blockHeader.firstMatch(line);
@@ -123,7 +128,7 @@ class FileDiff {
         DiffBlock(oldStart: oldStart, newStart: newStart, lines: block),
       );
     }
-    return FileDiff(blocks, isBinary: isBinary);
+    return FileDiff(blocks, isBinary: isBinary, deletesFile: deletesFile);
   }
 
   static void _endFile(List<DiffLine> block) {

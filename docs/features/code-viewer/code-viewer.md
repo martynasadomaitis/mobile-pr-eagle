@@ -27,6 +27,7 @@
 - An SVG file shows either as code or as the drawn image. It opens as the image.
 - A Markdown file also has a preview, which compares the old and the new document as they look to a reader. In landscape, the separator between them can be dragged, as in side by side.
 - The preview shows images that are in the repository.
+- Lines with merge conflicts are highlighted.
 - For any binary file, the comparison shows how the file size has changed.
 - A toolbar button turns word wrap on. Files with one big line need it.
 
@@ -53,6 +54,14 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - A note shows where the old or the new file ends without a line break, because Git counts that as a difference.
 - Renames without changes, and files with more than 20,000 changed lines, 3 million characters or a line of a million characters show a message instead. Long lines need wrapping (see below).
 - Git does not say that a renamed file is binary, so the full file also checks for zero characters near its start. It then shows the sizes.
+
+**Merge conflicts**
+
+- The line numbers of a conflict have the same yellow ground as the "C" in the [file tree](../file-tree/file-tree.md), in every view of the code. The change track has yellow behind the marks of these lines. The toolbar says "Conflict" below the name of the file, also for images and in the preview.
+- A row below each conflict names the destination branch. "Show theirs" opens what that branch has there, up to 200 lines.
+- Bitbucket tells which files conflict, but not where. `GitProvider.destinationDiff` therefore gives what the destination branch changed since the branches parted. Bitbucket has that as the comparison of the pull request with its sides swapped.
+- `findConflicts` compares it with the diff of the pull request, by the rules of Git's own merge. Changes that overlap or touch each other are in conflict, unless they are the same. Lines at the start and end of a conflict that both branches have are left out.
+- When the destination branch deleted or renamed the file, a note above the code says so. There is also one when the lines are not known, or did not load.
 
 **Wrapping**
 
@@ -106,7 +115,7 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - The bars slide away after scrolling down 24 px. They return after scrolling up 72 px and at both ends of the file, without moving the code. `BarScroll` measures this from the furthest place reached, so moving back and forth over less does nothing. Several short drags count together. With a screen reader, the bars always stay.
 - An arrow places the change just below the toolbar, with two lines above it for context. After scrolling by hand, the arrows start from what is on screen. An arrow is dimmed when there is no further change that way.
 - The lines of that change turn yellow and fade back within a second.
-- The change track (`ChangeTrack`) is also the vertical scrollbar. Removed lines are red in its left lane and added lines green in its right lane, so they can be told apart by position too. Touching or dragging it moves through the file. Drags can also start just beside it, where taps still reach the code. A speech bubble across both lanes marks comments, grey when all at that place are resolved.
+- The change track (`ChangeTrack`) is also the vertical scrollbar. Removed lines are red in its left lane and added lines green in its right lane, so they can be told apart by position too. Touching or dragging it moves through the file. Drags can also start just beside it, where taps still reach the code. A speech bubble across both lanes marks comments, grey when all at that place are resolved. Merge conflicts are yellow behind the marks.
 - The horizontal scrollbar stays visible whenever lines are wider than the screen.
 - `CodeViewController` connects the bars to the code. It carries the zoom, the place in the file, whether the bars show, and which arrows are available.
 - Previous and next file follow the order of the file tree. "File 4 of 7" leads back to where the file was opened, the tree or a comment.

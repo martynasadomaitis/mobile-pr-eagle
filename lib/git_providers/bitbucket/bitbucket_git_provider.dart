@@ -153,6 +153,15 @@ class BitbucketGitProvider implements GitProvider {
   };
 
   @override
+  Future<String> destinationDiff(Revision revision, ChangedFile file) async {
+    final comparison = await _comparisonOf(revision);
+    final diff = await _api.text(
+      comparison.destinationDiff(file.oldPath ?? file.path),
+    );
+    return splitDiff(diff).values.firstOrNull ?? '';
+  }
+
+  @override
   Future<LineCounts> lineCounts(PullRequestId id) async {
     final files = await _diffStat(await _compare(id), [
       'values.lines_added',
@@ -548,6 +557,23 @@ extension type _Comparison(Uri _address) {
     sourceCommit,
     ...path.split('/'),
   ]);
+
+  /// What the destination branch changed in a file since the branches parted.
+  /// That is the same comparison from the other side.
+  Uri destinationDiff(String path) {
+    final [_, _, workspace, repository, ...] = _address.pathSegments;
+    final destination = _address.path.split('%0D').last;
+    return BitbucketApi.url(
+      [
+        'repositories',
+        ...sourceRepository.split('/'),
+        'diff',
+        workspace,
+        '$repository:$destination\r$sourceCommit',
+      ],
+      {'topic': 'true', 'path': path},
+    );
+  }
 
   /// [what] is `diffstat` or `diff`.
   Uri url(String what, [Json? query]) {

@@ -68,6 +68,39 @@ class DemoFile {
     return lines.join('\n') + (endsWithBreak ? '\n' : '');
   }
 
+  /// What another branch did to the old file: it replaced a word everywhere, or
+  /// deleted the file.
+  String destinationDiff(({String word, String now})? replaced) {
+    final path = file.oldPath ?? file.path;
+    final old = [
+      for (final line in _lines)
+        if (line[0] != '+') line.substring(1),
+    ];
+    final lines = <String>[], added = <String>[];
+    for (final text in old) {
+      final now = replaced == null
+          ? null
+          : text.replaceAll(replaced.word, replaced.now);
+      if (now == text) {
+        lines.addAll(added);
+        added.clear();
+        lines.add(' $text');
+      } else {
+        lines.add('-$text');
+        if (now != null) added.add('+$now');
+      }
+    }
+    return DemoFile(
+      ChangedFile(
+        path: path,
+        change: replaced == null ? FileChange.deleted : FileChange.modified,
+        fingerprint: '',
+      ),
+      lines: () => lines..addAll(added),
+      endsWithBreak: endsWithBreak,
+    ).diff();
+  }
+
   /// The changes in Git's unified format, with [around] unchanged lines around
   /// each one.
   String diff({int around = 3}) {

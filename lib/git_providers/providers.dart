@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/conflicts.dart';
 import '../core/diff.dart';
 import '../core/highlight/highlighter.dart';
 import '../core/models.dart';
@@ -89,6 +90,17 @@ final conflictingFilesProvider = FutureProvider.autoDispose
       return checks.hasConflicts ?? false
           ? provider.conflictingFiles(id)
           : const {};
+    });
+
+/// Where a file with merge conflicts has them.
+final fileConflictsProvider = FutureProvider.autoDispose
+    .family<FileConflicts, FileVersion>((ref, version) async {
+      final (:revision, :file) = version;
+      final ours = ref.watch(fileDiffProvider(version).future)..ignore();
+      final theirs = await ref
+          .watch(gitProviderProvider)
+          .destinationDiff(revision, file);
+      return findConflicts(await ours, FileDiff.parse(theirs));
     });
 
 /// The files at the commit that [pullRequestProvider] has, so that nobody
