@@ -50,7 +50,8 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final loadedWorkspaces = ref.watch(workspacesProvider);
+    final api = ref.watch(bitbucketApiProvider);
+    final loadedWorkspaces = ref.watch(workspacesProvider(api));
     final workspaces = loadedWorkspaces.value;
     final followed = ref.watch(
       sessionProvider.select((session) => session.account?.workspace),
@@ -62,9 +63,10 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
             : workspaces.contains(followed)
             ? followed
             : workspaces.firstOrNull);
-    final loaded = workspace == null
+    final ofWorkspace = workspace == null
         ? null
-        : ref.watch(repositoriesProvider(workspace));
+        : repositoriesProvider((api: api, workspace: workspace));
+    final loaded = ofWorkspace == null ? null : ref.watch(ofWorkspace);
     final repositories = loaded?.value ?? const <String>[];
     // Others may have been deleted, or belong to another workspace.
     final chosen = repositories.where(_chosen.contains).toList();
@@ -110,13 +112,12 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                 child: loadedWorkspaces.hasFailed
                     ? LoadError(
                         error: loadedWorkspaces.error!,
-                        onRetry: () => ref.invalidate(workspacesProvider),
+                        onRetry: () => ref.invalidate(workspacesProvider(api)),
                       )
                     : loaded != null && loaded.hasFailed
                     ? LoadError(
                         error: loaded.error!,
-                        onRetry: () =>
-                            ref.invalidate(repositoriesProvider(workspace!)),
+                        onRetry: () => ref.invalidate(ofWorkspace!),
                       )
                     : (workspaces?.isEmpty ?? false)
                     ? const _Nothing('This account has no workspace.')

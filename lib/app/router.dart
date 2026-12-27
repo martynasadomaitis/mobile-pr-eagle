@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -15,6 +16,7 @@ import '../git_providers/session.dart';
 
 const signInPath = '/sign-in';
 const accountPath = '/account';
+const addAccountPath = '/account/add';
 const repositoriesPath = '/repositories';
 const settingsPath = '/settings';
 
@@ -40,6 +42,17 @@ PullRequestId _idFrom(GoRouterState state) {
   );
 }
 
+/// A screen that starts again after switching accounts.
+class _PerUser extends ConsumerWidget {
+  const _PerUser(this.screen);
+
+  final Widget Function({Key? key}) screen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      screen(key: ValueKey(ref.watch(userIdProvider)));
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     redirect: (_, state) {
@@ -47,7 +60,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       final path = state.uri.path;
       final needed = !session.isSignedIn
           ? signInPath
-          : session.needsRepositories && path != accountPath
+          : session.needsRepositories &&
+                path != accountPath &&
+                path != addAccountPath
           ? repositoriesPath
           : path == signInPath
           ? '/'
@@ -57,15 +72,19 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: signInPath,
-        builder: (context, state) => const SignInScreen(),
+        builder: (context, state) => _PerUser(SignInScreen.new),
       ),
       GoRoute(
         path: accountPath,
         builder: (context, state) => const AccountScreen(),
       ),
       GoRoute(
+        path: addAccountPath,
+        builder: (context, state) => const SignInScreen(isAdding: true),
+      ),
+      GoRoute(
         path: repositoriesPath,
-        builder: (context, state) => const RepositoriesScreen(),
+        builder: (context, state) => _PerUser(RepositoriesScreen.new),
       ),
       GoRoute(
         path: settingsPath,

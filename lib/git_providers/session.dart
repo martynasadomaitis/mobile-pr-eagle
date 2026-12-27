@@ -9,13 +9,15 @@ import 'bitbucket/bitbucket_api.dart';
 /// Where the app gets its pull requests from.
 @immutable
 class Session {
-  const Session({this.account, this.isDemo = false});
+  const Session({this.accounts = const Accounts(), this.isDemo = false});
 
-  /// Also set when its token has expired.
-  final Account? account;
+  final Accounts accounts;
 
   /// Whether to show made-up pull requests.
   final bool isDemo;
+
+  /// The one in use. Also set when its token has expired.
+  Account? get account => accounts.current;
 
   bool get isSignedIn => isDemo || (account?.token.isNotEmpty ?? false);
 
@@ -24,7 +26,7 @@ class Session {
 }
 
 /// What the phone had stored when the app started.
-final storedAccountProvider = Provider<Account?>((_) => null);
+final storedAccountsProvider = Provider((_) => const Accounts());
 
 /// Tests replace it.
 final httpClientProvider = Provider((ref) {
@@ -37,12 +39,28 @@ final sessionProvider = NotifierProvider<SessionNotifier, Session>(
   SessionNotifier.new,
 );
 
-/// The id of the signed-in user, also while their token has expired. What a
-/// user is writing depends on it, so that nobody else finds it.
+/// The id of the signed-in user, also while their token has expired.
 final userIdProvider = Provider(
   (ref) =>
       ref.watch(sessionProvider.select((session) => session.account?.personId)),
 );
+
+/// What the signed-in user has written and not sent. Everybody has their own, so
+/// it is there again after switching accounts, and nobody else finds it.
+final unsentProvider = Provider(
+  (ref) => ref.watch(_unsentOfProvider(ref.watch(userIdProvider))),
+);
+
+final _unsentOfProvider = Provider.family<Unsent, String?>((_, _) => Unsent());
+
+/// Kept while the app runs, until the user signs out.
+class Unsent {
+  final _parts = <Object, Object>{};
+
+  /// What was kept as [key] before, or else a new one.
+  T keep<T extends Object>(Object key, T Function() create) =>
+      _parts.putIfAbsent(key, create) as T;
+}
 
 /// The connection of the signed-in user. Without one, every request fails as
 /// signed out.
@@ -64,11 +82,15 @@ final bitbucketApiProvider = Provider((ref) {
 class SessionNotifier extends Notifier<Session> {
   static const _storage = AccountStorage();
 
-  @override
-  Session build() => Session(account: ref.watch(storedAccountProvider));
+  /// Completes when everything before is stored, so that no older version is
+  /// stored last.
+  Future<void> _stored = Future.value();
 
-  /// Throws when Bitbucket does not accept the token.
-  Future<void> signIn({required String email, required String token}) async {
+  @override
+  Session build() => Session(accounts: ref.watch(storedAccountsProvider));
+
+  /// Whose token this is. Throws when Bitbucket does not accept it.
+  Future<Account> check({required String email, required String token}) async {
     final api = BitbucketApi(
       ref.read(httpClientProvider),
       email: email,
@@ -77,77 +99,110 @@ class SessionNotifier extends Notifier<Session> {
     final user = await api.object(
       BitbucketApi.url(['user'], {'fields': 'uuid,display_name'}),
     );
-    final personId = user['uuid'] as String;
-    final before = state.account;
-    await _use(
-      Account(
-        email: email,
-        token: token,
-        personId: personId,
-        name: user['display_name'] as String,
-        repositories: before?.personId == personId
-            ? before!.repositories
-            : const [],
-      ),
+    return Account(
+      email: email,
+      token: token,
+      personId: user['uuid'] as String,
+      name: user['display_name'] as String,
     );
   }
 
-  Future<void> follow(List<String> repositories) =>
-      _use(state.account!.copyWith(repositories: repositories));
+  /// Adds a checked account and uses it. A known one keeps its repositories.
+  Future<void> signIn(Account account) => _change(
+    (accounts) => accounts
+        .put(
+          account.copyWith(
+            repositories: accounts.of(account.personId)?.repositories,
+          ),
+        )
+        .use(account.personId),
+  );
 
-  Future<void> _use(Account account) async {
-    await _storage.write(account);
-    state = Session(account: account);
+  Future<void> follow(List<String> repositories) {
+    final personId = state.accounts.currentId;
+    return _change((accounts) {
+      final account = accounts.of(personId);
+      return account == null
+          ? accounts
+          : accounts.put(account.copyWith(repositories: repositories));
+    });
   }
 
-  /// Returns to the sign-in screen after Bitbucket did not accept [token].
+  /// Uses another account that has been added.
+  void switchTo(String personId) {
+    state = Session(accounts: state.accounts.use(personId));
+    // If this fails, the next start uses the one before.
+    _store();
+  }
+
+  /// Forgets a token that Bitbucket did not accept. If it was the one in use,
+  /// this returns to the sign-in screen.
   void expire(String token) {
-    final account = state.account;
+    if (token.isEmpty) return;
     // The answer to an old request must not end a new session.
-    if (account == null || account.token != token) return;
-    final expired = account.copyWith(token: '');
-    state = Session(account: expired);
+    final account = state.accounts.all
+        .where((each) => each.token == token)
+        .firstOrNull;
+    if (account == null) return;
+    state = Session(
+      accounts: state.accounts.put(account.copyWith(token: '')),
+      isDemo: state.isDemo,
+    );
     // If this fails, the next start finds out again.
-    unawaited(_storage.write(expired).onError((_, _) {}));
+    _store();
   }
 
-  /// Throws when the token could not be deleted. The user is then still signed
-  /// in.
-  Future<void> signOut() async {
-    await _storage.delete();
-    state = const Session();
+  /// Deletes an account and its unsent texts from this phone. Throws when the
+  /// token could not be deleted. The user is then still signed in.
+  Future<void> signOut(String personId) async {
+    await _change((accounts) => accounts.without(personId));
+    ref.invalidate(_unsentOfProvider(personId));
   }
 
-  void useDemo() => state = Session(account: state.account, isDemo: true);
+  /// Applies when it is stored.
+  Future<void> _change(Accounts Function(Accounts accounts) change) {
+    final done = _stored.then((_) async {
+      await _storage.write(change(state.accounts));
+      // A token can have expired meanwhile.
+      state = Session(accounts: change(state.accounts));
+    });
+    _stored = done.onError((_, _) {});
+    return done;
+  }
 
-  void leaveDemo() => state = Session(account: state.account);
+  void _store() => _stored = _stored
+      .then((_) => _storage.write(state.accounts))
+      .onError((_, _) {});
+
+  void useDemo() => state = Session(accounts: state.accounts, isDemo: true);
+
+  void leaveDemo() => state = Session(accounts: state.accounts);
 }
 
-/// The workspaces that the signed-in user belongs to, by their short names.
-final workspacesProvider = FutureProvider.autoDispose<List<String>>((
-  ref,
-) async {
-  final api = ref.watch(bitbucketApiProvider);
-  return [
-    for (final each in await api.list(
-      BitbucketApi.url(
-        ['user', 'workspaces'],
-        {'pagelen': '100', 'fields': 'next,values.workspace.slug'},
-      ),
-    ))
-      (each['workspace'] as Json)['slug'] as String,
-  ]..sort();
-});
-
-/// The repositories of a workspace that the user can see, with the last changed
-/// one first.
-final repositoriesProvider = FutureProvider.autoDispose
-    .family<List<String>, String>((ref, workspace) async {
-      final api = ref.watch(bitbucketApiProvider);
-      return [
+/// The workspaces that the user of a connection belongs to, by their short
+/// names. Asking per connection keeps those of another account from showing
+/// while these load.
+final workspacesProvider = FutureProvider.autoDispose
+    .family<List<String>, BitbucketApi>(
+      (_, api) async => [
         for (final each in await api.list(
           BitbucketApi.url(
-            ['repositories', workspace],
+            ['user', 'workspaces'],
+            {'pagelen': '100', 'fields': 'next,values.workspace.slug'},
+          ),
+        ))
+          (each['workspace'] as Json)['slug'] as String,
+      ]..sort(),
+    );
+
+/// The repositories of a workspace that the user of a connection can see, with
+/// the last changed one first.
+final repositoriesProvider = FutureProvider.autoDispose
+    .family<List<String>, ({BitbucketApi api, String workspace})>(
+      (_, from) async => [
+        for (final each in await from.api.list(
+          BitbucketApi.url(
+            ['repositories', from.workspace],
             {
               'pagelen': '100',
               'sort': '-updated_on',
@@ -156,5 +211,5 @@ final repositoriesProvider = FutureProvider.autoDispose
           ),
         ))
           each['full_name'] as String,
-      ];
-    });
+      ],
+    );

@@ -7,16 +7,13 @@ import 'package:go_router/go_router.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
 import '../../app/widgets/action_button.dart';
-import '../../app/widgets/ask.dart';
-import '../../app/widgets/avatar.dart';
 import '../../app/widgets/toolbar.dart';
-import '../../core/models.dart';
 import '../../git_providers/account.dart';
 import '../../git_providers/session.dart';
-import '../comments/comments.dart';
-import '../review_actions/review_actions.dart';
+import 'other_accounts.dart';
 
-/// Who is signed in and what they follow, with ways to change both.
+/// Who is signed in and what they follow, with ways to change both and to use
+/// another account.
 class AccountScreen extends ConsumerWidget {
   const AccountScreen({super.key});
 
@@ -47,17 +44,26 @@ class AccountScreen extends ConsumerWidget {
                 onPressed: ref.read(sessionProvider.notifier).leaveDemo,
               ),
             ] else if (account != null) ...[
-              _person(context, account),
+              AccountRow(account, avatarSize: 44),
+              const SizedBox(height: 20),
+              const OtherAccounts(),
+              const SizedBox(height: 8),
+              ActionButton(
+                'Add an account',
+                isFilled: false,
+                color: context.colors.link,
+                onPressed: () => unawaited(context.push(addAccountPath)),
+              ),
+              const SizedBox(height: 24),
               if (account.repositories.isNotEmpty) ...[
-                const SizedBox(height: 22),
                 ..._repositories(context, account),
+                const SizedBox(height: 24),
               ],
-              const SizedBox(height: 28),
               ActionButton(
                 'Sign out',
                 isFilled: false,
                 color: context.colors.removed,
-                onPressed: () => unawaited(_signOut(context)),
+                onPressed: () => unawaited(askToSignOut(context, account)),
               ),
             ],
           ],
@@ -65,32 +71,6 @@ class AccountScreen extends ConsumerWidget {
       ),
     );
   }
-
-  Widget _person(BuildContext context, Account account) => Row(
-    spacing: 12,
-    children: [
-      Avatar(
-        Person(id: account.personId, name: account.name, isMe: true),
-        size: 44,
-      ),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 2,
-          children: [
-            Text(
-              account.name,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-            ),
-            Text(
-              account.email,
-              style: TextStyle(fontSize: 14, color: context.colors.mutedInk),
-            ),
-          ],
-        ),
-      ),
-    ],
-  );
 
   List<Widget> _repositories(BuildContext context, Account account) => [
     Row(
@@ -117,31 +97,4 @@ class AccountScreen extends ConsumerWidget {
         ),
       ),
   ];
-
-  Future<void> _signOut(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    // Signing out closes this screen.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final signsOut = await ask(
-      context,
-      title: 'Sign out?',
-      text:
-          'This deletes your API token and the repositories you follow from '
-          'this phone. You need a token to sign in again.',
-      no: 'Stay signed in',
-      yes: 'Sign out',
-    );
-    if (!(signsOut ?? false) || !context.mounted) return;
-    try {
-      await container.read(sessionProvider.notifier).signOut();
-      container
-        ..invalidate(draftsProvider)
-        ..invalidate(pendingCommentsProvider)
-        ..invalidate(declineReasonProvider);
-    } on Object {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Your token could not be deleted.')),
-      );
-    }
-  }
 }

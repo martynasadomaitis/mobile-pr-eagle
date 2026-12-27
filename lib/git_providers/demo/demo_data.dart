@@ -344,7 +344,7 @@ const byRate = groupBy(lines, (line) => line.vatRate);
         95,
         'Start a nightly job',
         by: me,
-        age: const Duration(days: 45),
+        age: const Duration(days: 25),
         branch: 'feature/nightly',
         isDraft: true,
         strategies: MergeStrategy.values,

@@ -164,7 +164,12 @@ class _Reviewers extends ConsumerWidget {
     final approvals = pullRequest.approvals;
     final needed = pullRequest.state == PullRequestState.open
         ? ref
-                  .watch(mergeChecksProvider(pullRequest.id))
+                  .watch(
+                    mergeChecksProvider((
+                      from: ref.watch(gitProviderProvider),
+                      of: pullRequest.id,
+                    )),
+                  )
                   .current
                   ?.approvalsNeeded ??
               0
@@ -246,7 +251,10 @@ class _Checks extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final buildsOfThis = buildsProvider(pullRequest.revision);
+    final buildsOfThis = buildsProvider((
+      from: ref.watch(gitProviderProvider),
+      of: pullRequest.revision,
+    ));
     final builds = ref.watch(buildsOfThis);
     return _Section(
       children: [
@@ -272,7 +280,10 @@ class _Checks extends ConsumerWidget {
   }
 
   Widget _conflicts(BuildContext context, WidgetRef ref) {
-    final provider = mergeChecksProvider(pullRequest.id);
+    final provider = mergeChecksProvider((
+      from: ref.watch(gitProviderProvider),
+      of: pullRequest.id,
+    ));
     final checks = ref.watch(provider);
     return _CheckRow(
       'Merge conflicts',

@@ -21,7 +21,7 @@ Future<void> main() async {
   unawaited(ReviewedFiles.deleteOld());
   // Takes a moment, so the app does not show the sign-in screen or another
   // theme or list first.
-  final (account, choices) = await (
+  final (accounts, choices) = await (
     const AccountStorage().read(),
     readStoredChoices(),
   ).wait;
@@ -29,7 +29,7 @@ Future<void> main() async {
     ProviderScope(
       retry: neverRetry,
       overrides: [
-        storedAccountProvider.overrideWithValue(account),
+        storedAccountsProvider.overrideWithValue(accounts),
         storedChoicesProvider.overrideWithValue(choices),
       ],
       child: const PrEagleApp(),

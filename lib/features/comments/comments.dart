@@ -61,6 +61,18 @@ class PendingComment {
   final Tries? tries;
 }
 
+/// The changes of one user, by the id of the comment.
+class _Pending {
+  Map<String, PendingComment> all = const {};
+}
+
+final _pendingProvider = Provider.family<_Pending, PullRequestId>(
+  (ref, id) => ref.watch(unsentProvider).keep((_Pending, id), _Pending.new),
+);
+
+/// Who sends something. It stays the same person after switching accounts.
+typedef _Sender = ({_Pending pending, GitProvider provider});
+
 /// Keyed by the id of the comment. A new one has a temporary id.
 class PendingComments extends Notifier<Map<String, PendingComment>> {
   PendingComments(this.id);
@@ -75,10 +87,12 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
   final _changes = <String, String>{};
 
   @override
-  Map<String, PendingComment> build() {
-    ref.watch(userIdProvider);
-    return const {};
-  }
+  Map<String, PendingComment> build() => ref.watch(_pendingProvider(id)).all;
+
+  _Sender get _me => (
+    pending: ref.read(_pendingProvider(id)),
+    provider: ref.read(gitProviderProvider),
+  );
 
   /// [replyTo] is the first comment of a thread.
   void add(String text, {CommentPlace? place, Comment? replyTo}) => unawaited(
@@ -107,7 +121,10 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
     }
     // Sending it again now would post it twice.
     _changes[comment.id] = text;
-    _put(PendingComment(PendingKind.add, changed, tries: pending.tries));
+    _put(
+      _me.pending,
+      PendingComment(PendingKind.add, changed, tries: pending.tries),
+    );
   }
 
   void retry(String commentId) {
@@ -122,21 +139,30 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
   }
 
   /// Forgets about a change that was not sent.
-  void discard(String commentId) => state = {...state}..remove(commentId);
+  void discard(String commentId) => _remove(_me.pending, commentId);
 
-  /// Hides a comment that [delete] will delete, unless it is [discard]ed.
-  void hide(Comment comment) =>
-      _put(PendingComment(PendingKind.delete, comment));
+  /// Hides a comment until one of both answers is called. `delete` throws when
+  /// the comment could not be deleted, and then it shows again.
+  ({void Function() undo, Future<void> Function() delete}) hide(
+    Comment comment,
+  ) {
+    final me = _me;
+    _put(me.pending, PendingComment(PendingKind.delete, comment));
+    return (
+      undo: () => _remove(me.pending, comment.id),
+      delete: () => _delete(comment, me),
+    );
+  }
 
-  /// Throws when the comment could not be deleted, and then it shows again.
-  Future<void> delete(Comment comment) async {
+  Future<void> _delete(Comment comment, _Sender from) async {
     try {
-      await ref.read(gitProviderProvider).deleteComment(id, comment.id);
+      await from.provider.deleteComment(id, comment.id);
     } on Object {
-      discard(comment.id);
+      _remove(from.pending, comment.id);
       rethrow;
     }
     _finish(
+      from.pending,
       comment.id,
       (comments) => [
         for (final each in comments)
@@ -145,11 +171,11 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
     );
   }
 
-  Future<void> _send(PendingKind kind, Comment comment) async {
-    final tries = state[comment.id]?.tries;
-    _put(PendingComment(kind, comment, tries: tries));
-    final provider = ref.read(gitProviderProvider);
-    final user = ref.read(userIdProvider);
+  Future<void> _send(PendingKind kind, Comment comment, {_Sender? from}) async {
+    final me = from ?? _me;
+    final (:pending, :provider) = me;
+    final tries = pending.all[comment.id]?.tries;
+    _put(pending, PendingComment(kind, comment, tries: tries));
     final isNew = kind == PendingKind.add;
     final older = tries == null ? _loadedIds() : tries.older;
     final pullRequest = pullRequestProvider(id);
@@ -177,10 +203,9 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
           : await provider.editComment(id, there.id, comment.text);
     } on Object catch (error) {
       final change = _changes.remove(comment.id);
-      // The next user must not find it.
-      if (ref.read(userIdProvider) != user) return;
       if (error == newCommits) ref.invalidate(pullRequest);
       return _put(
+        pending,
         PendingComment(
           kind,
           change == null ? comment : comment.copyWith(text: change),
@@ -193,6 +218,7 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
     }
     if (isNew) _sent.add(sent.id);
     _finish(
+      pending,
       comment.id,
       (comments) => isNew
           ? [
@@ -210,7 +236,7 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
     );
     if (_changes.remove(comment.id) case final change?
         when change.trim() != sent.text.trim()) {
-      edit(sent, change);
+      await _send(PendingKind.edit, sent.copyWith(text: change), from: me);
     }
   }
 
@@ -243,17 +269,34 @@ class PendingComments extends Notifier<Map<String, PendingComment>> {
         .firstOrNull;
   }
 
-  void _put(PendingComment pending) =>
-      state = {...state, pending.comment.id: pending};
+  void _put(_Pending of, PendingComment pending) =>
+      _show(of, {...of.all, pending.comment.id: pending});
+
+  void _remove(_Pending of, String commentId) =>
+      _show(of, {...of.all}..remove(commentId));
+
+  void _show(_Pending of, Map<String, PendingComment> all) {
+    of.all = all;
+    if (_isMine(of)) state = all;
+  }
+
+  bool _isMine(_Pending pending) =>
+      identical(pending, ref.read(_pendingProvider(id)));
 
   void _finish(
+    _Pending of,
     String commentId,
     List<Comment> Function(List<Comment> comments) change,
   ) {
     final comments = commentsProvider(id);
     // Without a screen that shows them, they load again anyway.
-    if (ref.read(comments.exists)) ref.read(comments.notifier)._change(change);
-    discard(commentId);
+    if (ref.read(comments.exists)) {
+      _isMine(of)
+          ? ref.read(comments.notifier)._change(change)
+          // Another user sees them now, for whom these are not their own.
+          : ref.invalidate(comments);
+    }
+    _remove(of, commentId);
     // The list shows how many there are.
     ref.invalidate(pullRequestsProvider);
   }
@@ -335,11 +378,10 @@ typedef CommentTarget = ({
 
 const CommentTarget onPullRequest = (place: null, replyTo: null, editing: null);
 
-/// Texts that were not sent yet, to go on with later. Kept while the app runs.
-final draftsProvider = Provider((ref) {
-  ref.watch(userIdProvider);
-  return Drafts();
-});
+/// Texts that were not sent yet, to go on with later.
+final draftsProvider = Provider(
+  (ref) => ref.watch(unsentProvider).keep(Drafts, Drafts.new),
+);
 
 class Drafts {
   final _texts = <Object, String>{};

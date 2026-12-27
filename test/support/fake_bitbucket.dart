@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -17,10 +18,33 @@ class FakeBitbucket {
   static const token = 'ATATT-secret';
   static const me = '{me}';
 
+  /// Another user, who reviews some of the same pull requests.
+  static const otherEmail = 'jonas@example.com';
+  static const otherToken = 'ATATT-other';
+  static const other = '{jonas}';
+
+  static final _users = {
+    for (final (email, token, id, name) in [
+      (email, token, me, 'Milda E.'),
+      (otherEmail, otherToken, other, 'Jonas L.'),
+    ])
+      'Basic ${base64Encode(utf8.encode('$email:$token'))}': (
+        email: email,
+        id: id,
+        name: name,
+      ),
+  };
+
   final DemoGitProvider demo;
 
   /// Every request, such as `GET /user`.
   final requests = <String>[];
+
+  /// The email of who sent each of the [requests].
+  final senders = <String?>[];
+
+  /// Holds back every answer until it completes.
+  Completer<void>? gate;
 
   /// Answers instead of the usual ones.
   http.Response? Function(http.Request request)? instead;
@@ -38,12 +62,17 @@ class FakeBitbucket {
     'side-project': ['notes'],
   };
 
+  /// The same for the user with [otherToken], if they see something else.
+  Map<String, List<String>>? otherRepositories;
+
   late final client = MockClient((request) async {
     final path = request.url.path.replaceFirst('/2.0', '');
+    final user = _users[request.headers['Authorization']];
     requests.add('${request.method} $path');
+    senders.add(user?.email);
+    await gate?.future;
     if (instead?.call(request) case final response?) return response;
-    final expected = 'Basic ${base64Encode(utf8.encode('$email:$token'))}';
-    if (request.headers['Authorization'] != expected) return _error(401, '');
+    if (user == null) return _error(401, '');
     try {
       return await _answer(request);
     } on GitException catch (error) {
@@ -60,11 +89,15 @@ class FakeBitbucket {
   late final api = BitbucketApi(client, email: email, token: token);
 
   Future<http.Response> _answer(http.Request request) async {
+    final user = _users[request.headers['Authorization']]!;
+    final repositories = user.id == other
+        ? otherRepositories ?? this.repositories
+        : this.repositories;
     final path = request.url.pathSegments.skip(1).toList();
     final query = request.url.queryParameters;
     switch (path) {
       case ['user']:
-        return _json({'uuid': me, 'display_name': 'Milda E.'});
+        return _json({'uuid': user.id, 'display_name': user.name});
       case ['user', 'workspaces']:
         return _page(request, [
           for (final slug in repositories.keys)

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme.dart';
@@ -13,10 +14,14 @@ import '../../app/widgets/load_error.dart';
 import '../../app/widgets/text_box.dart';
 import '../../git_providers/git_provider.dart';
 import '../../git_providers/session.dart';
+import 'other_accounts.dart';
 
 /// Signs in to Bitbucket with an API token that the user created there.
 class SignInScreen extends ConsumerStatefulWidget {
-  const SignInScreen({super.key});
+  const SignInScreen({super.key, this.isAdding = false});
+
+  /// Whether somebody is signed in already, and stays so.
+  final bool isAdding;
 
   @override
   ConsumerState<SignInScreen> createState() => _SignInScreenState();
@@ -24,7 +29,7 @@ class SignInScreen extends ConsumerStatefulWidget {
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
   late final _email = TextEditingController(
-    text: ref.read(sessionProvider).account?.email,
+    text: widget.isAdding ? null : ref.read(sessionProvider).account?.email,
   );
   final _token = TextEditingController();
   late final _fields = Listenable.merge([_email, _token]);
@@ -56,14 +61,19 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       _isSigningIn = true;
       _error = null;
     });
+    // Signing in can close this screen.
+    final router = GoRouter.of(context);
+    final session = ref.read(sessionProvider.notifier);
     try {
-      await ref
-          .read(sessionProvider.notifier)
-          .signIn(
-            email: _email.text.trim(),
-            // Pasting can add a line break.
-            token: _token.text.replaceAll(RegExp(r'\s'), ''),
-          );
+      final account = await session.check(
+        email: _email.text.trim(),
+        // Pasting can add a line break.
+        token: _token.text.replaceAll(RegExp(r'\s'), ''),
+      );
+      // The user has gone back or chosen another account meanwhile.
+      if (!mounted) return;
+      await session.signIn(account);
+      if (widget.isAdding) router.go('/');
     } on Object catch (error) {
       if (mounted) {
         setState(
@@ -97,25 +107,35 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hasExpired = ref.watch(
-      sessionProvider.select((session) => session.account != null),
-    );
+    final hasExpired =
+        !widget.isAdding &&
+        ref.watch(sessionProvider.select((session) => session.account != null));
     return Scaffold(
       backgroundColor: context.colors.surface,
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
-          const DarkHeader(
+          DarkHeader(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
               child: Row(
                 spacing: 10,
                 children: [
-                  Eagle(size: 28),
+                  if (widget.isAdding)
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      color: AppColors.onBar,
+                      tooltip: 'Back',
+                      onPressed: () => Navigator.maybePop(context),
+                    )
+                  else
+                    const Eagle(size: 28),
                   Expanded(
                     child: Text(
-                      'Sign in to Bitbucket',
-                      style: TextStyle(
+                      widget.isAdding
+                          ? 'Add a Bitbucket account'
+                          : 'Sign in to Bitbucket',
+                      style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
                       ),
@@ -147,8 +167,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   ],
                   ..._form(),
                   const SizedBox(height: 28),
+                  if (hasExpired &&
+                      ref.watch(
+                            sessionProvider.select(
+                              (it) => it.accounts.all.length,
+                            ),
+                          ) >
+                          1) ...[
+                    const OtherAccounts(),
+                    const SizedBox(height: 28),
+                  ],
                   ..._help(),
-                  if (!kReleaseMode) ...[
+                  if (!kReleaseMode && !widget.isAdding) ...[
                     const SizedBox(height: 16),
                     TextButton(
                       style: TextButton.styleFrom(

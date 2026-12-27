@@ -11,7 +11,7 @@
 
 Built.
 
-- Four tabs: Reviewing, Mine, Drafts and All open. Where they do not fit, they scroll sideways, and the chosen one is brought into sight. The workspace name, search, [settings](../settings/settings.md) and the account are in the header. Search looks at the title, repository, number and author of the pull requests in the current tab.
+- Four tabs: Reviewing, Mine, Drafts and All open. Where they do not fit, they scroll sideways, and the chosen one is brought into sight. The workspace name, search, [settings](../settings/settings.md) and the [account](../authentication/authentication.md) are in the header. Search looks at the title, repository, number and author of the pull requests in the current tab.
 - The chosen tab is kept on the phone (`pullRequestTabProvider`). Before anyone chooses, it is Reviewing. The search is not kept.
 - Each row shows title, repository, number, age, status, lines added and removed, and comment count.
 - The app asks each followed repository for its open pull requests, once for all tabs. **Reviewing** has those where the user is a reviewer, **Mine** those that the user wrote, and **Drafts** those that are a draft, whoever wrote them. Drafts are also in the other tabs.

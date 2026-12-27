@@ -184,23 +184,28 @@ Future<DemoGitProvider> openApp(
 }
 
 /// Starts the whole app with [site] as Bitbucket. Without a [stored] account,
-/// nobody is signed in.
+/// nobody is signed in. With [others], they are stored too.
 Future<void> openBitbucket(
   WidgetTester tester,
   FakeBitbucket site, {
   Account? stored,
+  List<Account> others = const [],
   Size size = portrait,
   double textScale = 1,
 }) async {
   clearStorage();
   FlutterSecureStoragePlatform.instance = SafeStorage();
-  if (stored != null) await const AccountStorage().write(stored);
+  if (stored != null) {
+    await const AccountStorage().write(
+      Accounts([stored, ...others], stored.personId),
+    );
+  }
   setScreen(tester, size: size, textScale: textScale);
   await tester.pumpWidget(
     ProviderScope(
       retry: neverRetry,
       overrides: [
-        storedAccountProvider.overrideWithValue(
+        storedAccountsProvider.overrideWithValue(
           await const AccountStorage().read(),
         ),
         httpClientProvider.overrideWithValue(site.client),
@@ -256,10 +261,11 @@ Future<void> pullDown(WidgetTester tester, Finder list) async {
 /// Fills in the sign-in screen and sends it.
 Future<void> signIn(
   WidgetTester tester, {
+  String email = FakeBitbucket.email,
   String token = FakeBitbucket.token,
 }) async {
-  final [email, password] = find.byType(TextField).evaluate().toList();
-  await tester.enterText(find.byWidget(email.widget), FakeBitbucket.email);
+  final [name, password] = find.byType(TextField).evaluate().toList();
+  await tester.enterText(find.byWidget(name.widget), email);
   await tester.enterText(find.byWidget(password.widget), token);
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.text('Sign in'));

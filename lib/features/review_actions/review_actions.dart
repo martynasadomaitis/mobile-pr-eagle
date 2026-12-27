@@ -24,14 +24,11 @@ final shownPullRequestProvider = Provider.autoDispose
           : loaded.withMyApproval(isApproved: isApproved);
     });
 
-/// Why the user declines a pull request, kept while the app runs.
-final declineReasonProvider = Provider.family<DeclineReason, PullRequestId>((
-  ref,
-  _,
-) {
-  ref.watch(userIdProvider);
-  return DeclineReason();
-});
+/// Why the user declines a pull request.
+final declineReasonProvider = Provider.family<DeclineReason, PullRequestId>(
+  (ref, id) =>
+      ref.watch(unsentProvider).keep((DeclineReason, id), DeclineReason.new),
+);
 
 class DeclineReason {
   String text = '';
@@ -45,7 +42,15 @@ class DeclineReason {
 bool mayMerge(WidgetRef ref, PullRequest pullRequest) =>
     pullRequest.state == PullRequestState.open &&
     !pullRequest.isDraft &&
-    !(ref.watch(mergeChecksProvider(pullRequest.id)).current?.hasConflicts ??
+    !(ref
+            .watch(
+              mergeChecksProvider((
+                from: ref.watch(gitProviderProvider),
+                of: pullRequest.id,
+              )),
+            )
+            .current
+            ?.hasConflicts ??
         false);
 
 const _newCommits = GitException(
@@ -53,7 +58,8 @@ const _newCommits = GitException(
   'There are new commits. Look at the changes, and then try again.',
 );
 
-/// Every action throws when it fails. Nothing is tried again by itself.
+/// Every action throws when it fails. Nothing is tried again by itself. The one
+/// who started an action also finishes it, after switching accounts too.
 class ReviewActions extends Notifier<bool?> {
   ReviewActions(this.id);
 
@@ -68,10 +74,12 @@ class ReviewActions extends Notifier<bool?> {
   /// Completes without an error when the approval was sent, or failed.
   Future<void>? _sendingApproval;
 
-  GitProvider get _provider => ref.read(gitProviderProvider);
-
   @override
   bool? build() {
+    // What another user did does not count.
+    ref.watch(userIdProvider);
+    _sendingApproval = null;
+    _told = null;
     _seen = _shownCommit;
     ref.listen(pullRequestProvider(id), (_, loaded) {
       _seen ??= loaded.value?.commit;
@@ -93,48 +101,53 @@ class ReviewActions extends Notifier<bool?> {
     if (_sendingApproval != null) return;
     final done = Completer<void>();
     _sendingApproval = done.future;
-    // Goes on when the screen is closed.
-    final link = ref.keepAlive();
+    final release = _keepAlive();
     final before = state;
     final shown = _shownCommit;
+    final provider = ref.read(gitProviderProvider);
+    bool isSameUser() => identical(_sendingApproval, done.future);
     state = isApproved;
     try {
-      if (isApproved) await _expectNothingNew(shown);
-      await _provider.setApproved(id, isApproved: isApproved);
+      if (isApproved) await _expectNothingNew(provider, shown);
+      await provider.setApproved(id, isApproved: isApproved);
     } on Object {
-      if ((await _load())?.isApprovedByMe != isApproved) {
-        state = before;
+      if ((await _load(provider))?.isApprovedByMe != isApproved) {
+        if (ref.mounted && isSameUser()) state = before;
         rethrow;
       }
     } finally {
-      _sendingApproval = null;
+      if (isSameUser()) _sendingApproval = null;
       done.complete();
       _loadAgain();
-      link.close();
+      release();
     }
   }
 
   /// Posts the [DeclineReason] as a comment first, unless it is empty.
-  Future<void> decline() => _send(_isIn(PullRequestState.declined), () async {
+  Future<void> decline() async {
     final kept = ref.read(declineReasonProvider(id));
-    final reason = kept.text.trim();
-    if (reason.isNotEmpty && reason != kept._posted) {
-      try {
-        await _provider.addComment(id, reason);
-      } on Object {
-        if (!await _hasPosted(reason)) rethrow;
+    await _send(_isIn(PullRequestState.declined), (provider) async {
+      final reason = kept.text.trim();
+      if (reason.isNotEmpty && reason != kept._posted) {
+        try {
+          await provider.addComment(id, reason);
+        } on Object {
+          if (!await _hasPosted(provider, reason)) rethrow;
+        }
+        kept._posted = reason;
+        if (ref.mounted) ref.invalidate(commentsProvider(id));
       }
-      kept._posted = reason;
-      ref.invalidate(commentsProvider(id));
-    }
-    await _provider.decline(id);
-  });
+      await provider.decline(id);
+    });
+  }
 
   Future<MergeResult> merge(MergeChoices choices) async {
     final shown = _shownCommit;
-    final result = await _send(_isIn(PullRequestState.merged), () async {
-      await _expectNothingNew(shown);
-      return await _provider.merge(id, choices);
+    final result = await _send(_isIn(PullRequestState.merged), (
+      provider,
+    ) async {
+      await _expectNothingNew(provider, shown);
+      return await provider.merge(id, choices);
     });
     return result ?? MergeResult.merged;
   }
@@ -143,7 +156,10 @@ class ReviewActions extends Notifier<bool?> {
   Future<void> setDraft(bool isDraft) async {
     bool isDone(PullRequest now) => now.isDraft == isDraft;
     try {
-      await _send(isDone, () => _provider.setDraft(id, isDraft: isDraft));
+      await _send(
+        isDone,
+        (provider) => provider.setDraft(id, isDraft: isDraft),
+      );
     } on Object {
       // This can load although the check after the error did not.
       final now = await _loaded();
@@ -164,8 +180,8 @@ class ReviewActions extends Notifier<bool?> {
   /// Throws when the author has pushed commits that the user does not know
   /// about. The Git site would approve or merge those too. Once told, the user
   /// can go on when they are [shown].
-  Future<void> _expectNothingNew(String? shown) async {
-    final latest = (await _provider.pullRequest(id)).commit;
+  Future<void> _expectNothingNew(GitProvider provider, String? shown) async {
+    final latest = (await provider.pullRequest(id)).commit;
     if (latest == _told && latest == shown) _seen = latest;
     if (latest == _seen) return;
     _told = latest;
@@ -178,36 +194,49 @@ class ReviewActions extends Notifier<bool?> {
   /// Gives null when the answer got lost, but the pull request [isDone].
   Future<T?> _send<T>(
     bool Function(PullRequest now) isDone,
-    Future<T> Function() send,
+    Future<T> Function(GitProvider provider) send,
   ) async {
-    final link = ref.keepAlive();
+    final provider = ref.read(gitProviderProvider);
+    final release = _keepAlive();
     try {
       // It may be the last approval that merging needs.
       await _sendingApproval;
-      return await send();
+      return await send(provider);
     } on Object {
-      final now = await _load();
+      final now = await _load(provider);
       if (now == null || !isDone(now)) rethrow;
       return null;
     } finally {
       _loadAgain();
-      link.close();
+      release();
     }
   }
 
+  /// Lets an action go on when the screen is closed, until the result is
+  /// called. After switching accounts, this keeps nothing: the pull request
+  /// would show as the one before saw it.
+  void Function() _keepAlive() {
+    final link = ref.keepAlive();
+    final user = ref.container.listen(userIdProvider, (_, _) => link.close());
+    return () {
+      user.close();
+      link.close();
+    };
+  }
+
   /// How it is now, or null when that is unknown too.
-  Future<PullRequest?> _load() async {
+  Future<PullRequest?> _load(GitProvider provider) async {
     try {
-      return await _provider.pullRequest(id);
+      return await provider.pullRequest(id);
     } on Object {
       return null;
     }
   }
 
   /// Whether the comment is there although its answer got lost.
-  Future<bool> _hasPosted(String text) async {
+  Future<bool> _hasPosted(GitProvider provider, String text) async {
     try {
-      return (await _provider.comments(id)).any(
+      return (await provider.comments(id)).any(
         (each) => each.author.isMe && each.place == null && each.text == text,
       );
     } on Object {
@@ -215,7 +244,11 @@ class ReviewActions extends Notifier<bool?> {
     }
   }
 
-  void _loadAgain() => ref
-    ..invalidate(pullRequestProvider(id))
-    ..invalidate(pullRequestsProvider);
+  void _loadAgain() {
+    // After switching accounts, everything loads again anyway.
+    if (!ref.mounted) return;
+    ref
+      ..invalidate(pullRequestProvider(id))
+      ..invalidate(pullRequestsProvider);
+  }
 }

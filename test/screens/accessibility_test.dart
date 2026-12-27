@@ -76,7 +76,21 @@ void main() {
       await tapText(tester, 'billing-web');
       await check(tester);
       await tapText(tester, 'Follow 1');
-      await tapTip(tester, 'Account');
+      await tester.tap(find.byTooltip(RegExp('^Account')));
+      await tester.pumpAndSettle();
+      await check(tester);
+      await tester.ensureVisible(find.text('Add an account'));
+      await tapText(tester, 'Add an account');
+      await check(tester, checksSize: false);
+      await signIn(
+        tester,
+        email: FakeBitbucket.otherEmail,
+        token: FakeBitbucket.otherToken,
+      );
+      await tapText(tester, 'billing-web');
+      await tapText(tester, 'Follow 1');
+      await tester.tap(find.byTooltip(RegExp('^Account')));
+      await tester.pumpAndSettle();
       await check(tester);
       semantics.dispose();
     });

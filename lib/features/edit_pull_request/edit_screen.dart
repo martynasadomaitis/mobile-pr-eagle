@@ -26,12 +26,15 @@ class EditScreen extends ConsumerStatefulWidget {
 typedef _Texts = ({String title, String description});
 
 /// What the user wrote and has neither saved nor discarded, with what they
-/// started from. Kept while the app runs, because the screen closes when their
-/// token expires.
-final _unsavedProvider = Provider((ref) {
-  ref.watch(userIdProvider);
-  return <PullRequestId, ({_Texts original, _Texts written})>{};
-});
+/// started from. The screen closes when their token expires.
+final _unsavedProvider = Provider(
+  (ref) => ref
+      .watch(unsentProvider)
+      .keep(
+        EditScreen,
+        () => <PullRequestId, ({_Texts original, _Texts written})>{},
+      ),
+);
 
 _Texts _textsOf(PullRequest pullRequest) =>
     (title: pullRequest.title.trim(), description: pullRequest.description);

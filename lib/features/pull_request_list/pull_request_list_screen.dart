@@ -16,6 +16,8 @@ import '../../core/models.dart';
 import '../../git_providers/demo/demo_git_provider.dart';
 import '../../git_providers/git_provider.dart';
 import '../../git_providers/providers.dart';
+import '../../git_providers/session.dart';
+import '../authentication/other_accounts.dart';
 import '../demo_provider/demo_menu.dart';
 import 'pull_request_status.dart';
 
@@ -119,6 +121,8 @@ class _Header extends ConsumerWidget {
         ],
       ),
     );
+    final Session(:account, :accounts, :isDemo) = ref.watch(sessionProvider);
+    final current = isDemo || accounts.all.length < 2 ? null : account;
     final buttons = [
       if (provider is DemoGitProvider)
         IconButton(
@@ -141,9 +145,13 @@ class _Header extends ConsumerWidget {
           onPressed: () => context.push(settingsPath),
         ),
         IconButton(
-          icon: const Icon(Icons.account_circle_outlined),
+          // Tells several accounts apart.
+          icon: current == null
+              ? const Icon(Icons.account_circle_outlined)
+              : AccountAvatar(current, size: 24),
           color: AppColors.onBar,
-          tooltip: 'Account',
+          // The initials can be the same.
+          tooltip: current == null ? 'Account' : 'Account ${current.email}',
           onPressed: () => context.push(accountPath),
         ),
       ],
@@ -319,7 +327,10 @@ class _PullRequests extends ConsumerWidget {
           ..invalidate(buildsProvider)
           ..invalidate(mergeChecksProvider);
         for (final pullRequest in all) {
-          final lines = lineCountsProvider(pullRequest.revision);
+          final lines = lineCountsProvider((
+            from: from,
+            of: pullRequest.revision,
+          ));
           if (ref.read(lines.exists) && ref.read(lines).hasError) {
             ref.invalidate(lines);
           }
@@ -384,12 +395,15 @@ class _PullRequestRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final revision = pullRequest.revision;
-    final lines = ref.watch(lineCountsProvider(revision)).value;
+    final from = ref.watch(gitProviderProvider);
+    final commit = (from: from, of: pullRequest.revision);
+    final lines = ref.watch(lineCountsProvider(commit)).value;
     final status = pullRequestStatus(
       pullRequest,
-      ref.watch(buildsProvider(revision)).current,
-      mergeChecks: () => ref.watch(mergeChecksProvider(pullRequest.id)).current,
+      ref.watch(buildsProvider(commit)).current,
+      mergeChecks: () => ref
+          .watch(mergeChecksProvider((from: from, of: pullRequest.id)))
+          .current,
       colors: context.colors,
     );
     final muted = TextStyle(fontSize: 13, color: context.colors.mutedInk);

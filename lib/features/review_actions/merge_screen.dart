@@ -307,13 +307,16 @@ class _Summary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final PullRequest(:approvals, :state) = pullRequest;
+    final from = ref.watch(gitProviderProvider);
     // Nobody checks this any more once it is merged or declined.
     final loading = state == PullRequestState.open
-        ? ref.watch(mergeChecksProvider(pullRequest.id))
+        ? ref.watch(mergeChecksProvider((from: from, of: pullRequest.id)))
         : null;
     final checks = loading?.current;
     final needed = checks?.approvalsNeeded ?? 0;
-    final builds = ref.watch(buildsProvider(pullRequest.revision));
+    final builds = ref.watch(
+      buildsProvider((from: from, of: pullRequest.revision)),
+    );
     bool anyBuild(BuildState state) =>
         builds.current?.any((build) => build.state == state) ?? false;
     final AppColors(

@@ -1,4 +1,4 @@
-# PR Eagle
+# Mobile Pull Request Eagle
 
 A Flutter app for convenient reviewing of pull requests on a phone, supporting multiple git cloud providers. For now - only Bitbucket Cloud is supported with later ones to be added when a need arises.
 
@@ -32,7 +32,7 @@ The whole review happens on the phone: find a pull request, read its changes, di
 
 | Feature | Covers |
 |---|---|
-| [Authentication](docs/features/authentication/authentication.md) | Bitbucket sign-in, workspace and repository choice |
+| [Authentication](docs/features/authentication/authentication.md) | Bitbucket sign-in, several accounts, workspace and repository choice |
 | [Pull request list](docs/features/pull-request-list/pull-request-list.md) | Reviewing, Mine, Drafts and All open filters, search |
 | [Pull request overview](docs/features/pull-request-overview/pull-request-overview.md) | Description, reviewers, build status, merge conflicts |
 | [File tree](docs/features/file-tree/file-tree.md) | Changed files as a dense tree, search |

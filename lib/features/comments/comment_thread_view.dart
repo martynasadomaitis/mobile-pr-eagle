@@ -499,8 +499,9 @@ Future<void> _deleteWithUndo(
 ) async {
   final messenger = ScaffoldMessenger.of(context);
   // Goes on when the screen is closed.
-  final pending = ref.read(pendingCommentsProvider(id).notifier);
-  pending.hide(comment);
+  final (:undo, :delete) = ref
+      .read(pendingCommentsProvider(id).notifier)
+      .hide(comment);
   messenger.hideCurrentSnackBar();
   final message = messenger.showSnackBar(
     SnackBar(
@@ -527,9 +528,9 @@ Future<void> _deleteWithUndo(
   );
   final reason = await Future.any([message.closed, left.future]);
   listener.dispose();
-  if (reason == SnackBarClosedReason.action) return pending.discard(comment.id);
+  if (reason == SnackBarClosedReason.action) return undo();
   try {
-    await pending.delete(comment);
+    await delete();
   } on Object catch (error) {
     messenger
       ..hideCurrentSnackBar()

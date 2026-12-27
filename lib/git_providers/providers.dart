@@ -45,6 +45,10 @@ extension LoadedValue<T> on AsyncValue<T> {
 /// not show while loading, or when that fails.
 typedef PullRequestList = ({GitProvider from, PullRequestTab tab});
 
+/// Something [of] a pull request, for the same reason also from one Git site and
+/// user. Those of the old list also do not load again for the new user.
+typedef Detail<T> = ({GitProvider from, T of});
+
 final pullRequestsProvider =
     FutureProvider.family<List<PullRequest>, PullRequestList>(
       (_, list) => list.from.pullRequests(list.tab),
@@ -52,30 +56,33 @@ final pullRequestsProvider =
 
 final pullRequestProvider = FutureProvider.autoDispose
     .family<PullRequest, PullRequestId>((ref, id) async {
-      final loaded = await ref.watch(gitProviderProvider).pullRequest(id);
+      final from = ref.watch(gitProviderProvider);
+      final loaded = await from.pullRequest(id);
       // The list may have loaded these a while ago.
       if (ref.mounted) {
         ref
-          ..invalidate(buildsProvider(loaded.revision))
-          ..invalidate(mergeChecksProvider(id));
+          ..invalidate(buildsProvider((from: from, of: loaded.revision)))
+          ..invalidate(mergeChecksProvider((from: from, of: id)));
       }
       return loaded;
     });
 
-final lineCountsProvider = FutureProvider.family<LineCounts, Revision>(
-  (ref, revision) => ref.watch(gitProviderProvider).lineCounts(revision.id),
+final lineCountsProvider = FutureProvider.family<LineCounts, Detail<Revision>>(
+  (_, detail) => detail.from.lineCounts(detail.of.id),
 );
 
 /// Builds can still change for a commit. They load again on refreshing, and
 /// when a pull request is opened.
-final buildsProvider = FutureProvider.family<List<BuildResult>, Revision>(
-  (ref, revision) => ref.watch(gitProviderProvider).builds(revision.id),
-);
+final buildsProvider =
+    FutureProvider.family<List<BuildResult>, Detail<Revision>>(
+      (_, detail) => detail.from.builds(detail.of.id),
+    );
 
 /// Load again together with the builds.
-final mergeChecksProvider = FutureProvider.family<MergeChecks, PullRequestId>(
-  (ref, id) => ref.watch(gitProviderProvider).mergeChecks(id),
-);
+final mergeChecksProvider =
+    FutureProvider.family<MergeChecks, Detail<PullRequestId>>(
+      (_, detail) => detail.from.mergeChecks(detail.of),
+    );
 
 /// The paths of the files with merge conflicts. Asks for them only when there
 /// are any.
@@ -86,7 +93,9 @@ final conflictingFilesProvider = FutureProvider.autoDispose
       if (!ref.mounted || pullRequest.state != PullRequestState.open) {
         return const {};
       }
-      final checks = await ref.watch(mergeChecksProvider(id).future);
+      final checks = await ref.watch(
+        mergeChecksProvider((from: provider, of: id)).future,
+      );
       return checks.hasConflicts ?? false
           ? provider.conflictingFiles(id)
           : const {};

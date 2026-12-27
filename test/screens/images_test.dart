@@ -69,9 +69,23 @@ void main() {
       await tapText(tester, 'billing-api');
       await expectImage('repositories');
       await tapText(tester, 'Follow 2');
-      await tester.tap(find.byTooltip('Account'));
+      await tester.tap(find.byTooltip(RegExp('^Account')));
       await tester.pumpAndSettle();
       await expectImage('account');
+      await tester.ensureVisible(find.text('Add an account'));
+      await tapText(tester, 'Add an account');
+      await expectImage('add_account');
+      await signIn(
+        tester,
+        email: FakeBitbucket.otherEmail,
+        token: FakeBitbucket.otherToken,
+      );
+      await tapText(tester, 'billing-api');
+      await tapText(tester, 'Follow 1');
+      await expectImage('list_of_second');
+      await tester.tap(find.byTooltip(RegExp('^Account')));
+      await tester.pumpAndSettle();
+      await expectImage('accounts');
     });
   }
 

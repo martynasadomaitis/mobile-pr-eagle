@@ -9,6 +9,7 @@ What was chosen for PR Eagle, and why. How the parts fit together is in [Archite
 | Platform | Android first, iOS kept in the project | iOS builds need a Mac or a paid build service. |
 | First Git site | Bitbucket Cloud only | Self-hosted Bitbucket has a different API. |
 | Signing in | The user adds their own API token | Bitbucket's OAuth needs a client secret to get and refresh tokens. A secret inside a mobile app can be extracted, so doing OAuth safely needs a server that we host. |
+| Several accounts | One is in use at a time | Lists, approvals and comments always belong to one account, so it is clear who acts. |
 | Reviewed marks | Stored on the phone only | We found no Bitbucket API for them. They do not sync with the website or another phone. |
 | Finding pull requests to review | The user picks the repositories to follow | Bitbucket can list the pull requests that a user *wrote* across a workspace, but we found no equivalent for ones they *review*. The app has to ask each repository separately. |
 | Drafts | A filter of their own, and also in the other filters | Nothing disappears from Reviewing or Mine when it becomes a draft. |
@@ -25,7 +26,7 @@ What was chosen for PR Eagle, and why. How the parts fit together is in [Archite
 | Places of merge conflicts | The app works them out from the changes of both branches | Bitbucket tells which files conflict, but not where. |
 | Failed requests | Not repeated automatically | That would hide errors and use up the request limit. The user decides when to try again. |
 | Request limit | Load little, and keep it | Bitbucket allows API tokens about 1,000 repository requests per hour. The app loads line counts and builds only for visible rows, keeps results by commit, and refreshes only on request or when a screen opens. |
-| Use without a connection | Not supported | Only settings, the account and reviewed marks are stored. |
+| Use without a connection | Not supported | Only settings, the accounts and reviewed marks are stored. |
 
 ## Design
 

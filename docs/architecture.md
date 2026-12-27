@@ -1,6 +1,6 @@
 # Architecture
 
-PR Eagle is a Flutter app without a server of its own. It talks directly to the Git site, and keeps its settings, the account and the reviewed marks on the phone.
+PR Eagle is a Flutter app without a server of its own. It talks directly to the Git site, and keeps its settings, the accounts and the reviewed marks on the phone.
 
 This page is the overview. How each feature works is in its own document, listed in [the readme](../README.md#features). Why things are the way they are is in [Decisions](decisions.md).
 
@@ -26,7 +26,7 @@ flowchart TD
 
 ```
 lib/
-  main.dart        start-up: reads the account and the settings, then shows the app
+  main.dart        start-up: reads the accounts and the settings, then shows the app
   app/             theme, routes and shared widgets
   core/            models, diff parser, merge conflicts, Markdown and syntax highlighting
   git_providers/   the GitProvider interface, the Riverpod providers and the session
@@ -52,12 +52,12 @@ To add another Git site, add a folder under `git_providers/` that implements `Gi
 
 Riverpod holds the state. A typical path, from the bottom up:
 
-1. `sessionProvider` knows who is signed in, or that the demo is on.
+1. `sessionProvider` knows the accounts and which one is in use, or that the demo is on.
 2. `gitProviderProvider` gives the `GitProvider` for that session. Changing the account or the repositories makes a new one, so everything loads again.
 3. The providers in `git_providers/providers.dart` load data from it, such as `pullRequestsProvider`, `pullRequestProvider`, `changedFilesProvider` and `fileDiffProvider`.
 4. Screens watch these and draw what has loaded.
 
-Changes go the other way. A notifier such as `ReviewActions` sends the change, and then makes the affected providers load again. After an error, it first checks whether the change was done anyway, because only the answer may have been lost. Approvals, comments and resolved threads show before the Git site has answered, and go back or show the reason when sending fails.
+Changes go the other way. An action takes the `GitProvider` when it starts and keeps it, so that it is done by the same account even when the user switches meanwhile. A notifier such as `ReviewActions` sends the change, and then makes the affected providers load again. After an error, it first checks whether the change was done anyway, because only the answer may have been lost. Approvals, comments and resolved threads show before the Git site has answered, and go back or show the reason when sending fails.
 
 Diffs, file contents and line counts belong to one commit (`Revision`). They cannot change, so they are kept in memory. Builds, conflicts and comments can change, and load again when a pull request opens or is refreshed.
 
@@ -66,7 +66,7 @@ Diffs, file contents and line counts belong to one commit (`Revision`). They can
 - Every provider method throws a `GitException` with one shared kind: signed out, no permission, not found, conflict, rate limited, offline, too large, or refused. It can also have the reason in the words of the Git site.
 - Failed requests are not repeated automatically.
 - A screen that cannot load says why and offers "Try again". What was loaded before stays on screen when loading it again fails.
-- When Bitbucket no longer accepts the token, the app returns to signing in.
+- When Bitbucket no longer accepts the token of the account in use, the app returns to signing in.
 
 ## Navigation
 
@@ -76,7 +76,7 @@ Diffs, file contents and line counts belong to one commit (`Revision`). They can
 
 | What | Where |
 |---|---|
-| Account: email, token, followed repositories | `flutter_secure_storage`, encrypted |
+| Accounts: email, token and followed repositories of each | `flutter_secure_storage`, encrypted |
 | Theme, last filter and code viewer settings | `shared_preferences` |
 | Reviewed marks, until a pull request was not opened for 90 days | `shared_preferences` |
 

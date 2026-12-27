@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Who is signed in, and what they follow.
+/// Somebody who has signed in, and what they follow.
 @immutable
 class Account {
   const Account({
@@ -37,7 +37,51 @@ class Account {
   );
 }
 
-/// Keeps the account encrypted on this phone.
+/// Everybody who has signed in on this phone, and whose account is in use.
+@immutable
+class Accounts {
+  const Accounts([this.all = const [], this.currentId]);
+
+  /// In the order they were added. Each person is there once.
+  final List<Account> all;
+
+  /// The [Account.personId] of the one in use.
+  final String? currentId;
+
+  Account? get current => of(currentId);
+  List<Account> get others => [
+    for (final each in all)
+      if (each.personId != currentId) each,
+  ];
+
+  Account? of(String? personId) =>
+      all.where((each) => each.personId == personId).firstOrNull;
+
+  /// With [account] added, or in place of what was known about that person.
+  Accounts put(Account account) => Accounts([
+    for (final each in all) each.personId == account.personId ? account : each,
+    if (of(account.personId) == null) account,
+  ], currentId);
+
+  /// With another one in use, if there is such an account.
+  Accounts use(String personId) =>
+      of(personId) == null ? this : Accounts(all, personId);
+
+  /// Without that account. Another one takes its place if it was in use, rather
+  /// one that is still signed in.
+  Accounts without(String personId) {
+    final left = [
+      for (final each in all)
+        if (each.personId != personId) each,
+    ];
+    final next =
+        left.where((each) => each.token.isNotEmpty).firstOrNull ??
+        left.firstOrNull;
+    return Accounts(left, currentId == personId ? next?.personId : currentId);
+  }
+}
+
+/// Keeps the accounts encrypted on this phone.
 class AccountStorage {
   const AccountStorage();
 
@@ -48,39 +92,60 @@ class AccountStorage {
   );
   static const _key = 'account';
 
-  /// Null when nobody has signed in, or when it cannot be read, as on a new
+  /// Empty when nobody has signed in, or when it cannot be read, as on a new
   /// phone that got the data of an old one.
-  Future<Account?> read() async {
+  Future<Accounts> read() async {
     try {
-      final {
-        'email': String email,
-        'token': String token,
-        'personId': String personId,
-        'name': String name,
-        'repositories': List<dynamic> repositories,
-      } = jsonDecode((await _storage.read(key: _key))!) as Map<String, dynamic>;
-      return Account(
-        email: email,
-        token: token,
-        personId: personId,
-        name: name,
-        repositories: repositories.cast<String>().toList(),
-      );
+      final stored =
+          jsonDecode((await _storage.read(key: _key))!) as Map<String, dynamic>;
+      // Version 0.1.0 stored only one account.
+      if (stored['accounts'] == null) {
+        final account = _decode(stored);
+        return Accounts([account], account.personId);
+      }
+      final {'accounts': List<dynamic> accounts, 'current': String current} =
+          stored;
+      return Accounts([
+        for (final each in accounts) _decode(each as Map<String, dynamic>),
+      ], current);
     } on Object {
-      return null;
+      return const Accounts();
     }
   }
 
-  Future<void> write(Account account) => _storage.write(
-    key: _key,
-    value: jsonEncode({
-      'email': account.email,
-      'token': account.token,
-      'personId': account.personId,
-      'name': account.name,
-      'repositories': account.repositories,
-    }),
-  );
+  static Account _decode(Map<String, dynamic> json) {
+    final {
+      'email': String email,
+      'token': String token,
+      'personId': String personId,
+      'name': String name,
+      'repositories': List<dynamic> repositories,
+    } = json;
+    return Account(
+      email: email,
+      token: token,
+      personId: personId,
+      name: name,
+      repositories: repositories.cast<String>().toList(),
+    );
+  }
 
-  Future<void> delete() => _storage.delete(key: _key);
+  Future<void> write(Accounts accounts) => accounts.all.isEmpty
+      ? _storage.delete(key: _key)
+      : _storage.write(
+          key: _key,
+          value: jsonEncode({
+            'current': accounts.currentId,
+            'accounts': [
+              for (final each in accounts.all)
+                {
+                  'email': each.email,
+                  'token': each.token,
+                  'personId': each.personId,
+                  'name': each.name,
+                  'repositories': each.repositories,
+                },
+            ],
+          }),
+        );
 }
