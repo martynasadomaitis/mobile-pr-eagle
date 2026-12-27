@@ -6,9 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
+import 'app/stored_choice.dart';
 import 'app/widgets/load_error.dart';
 import 'features/reviewed_files/reviewed_files.dart';
-import 'features/settings/theme_setting.dart';
 import 'git_providers/account.dart';
 import 'git_providers/providers.dart';
 import 'git_providers/session.dart';
@@ -20,17 +20,17 @@ Future<void> main() async {
   if (kReleaseMode) ErrorWidget.builder = (_) => const BrokenPart();
   unawaited(ReviewedFiles.deleteOld());
   // Takes a moment, so the app does not show the sign-in screen or another
-  // theme first.
-  final (account, theme) = await (
+  // theme or list first.
+  final (account, choices) = await (
     const AccountStorage().read(),
-    ThemeSetting.read(),
+    readStoredChoices(),
   ).wait;
   runApp(
     ProviderScope(
       retry: neverRetry,
       overrides: [
         storedAccountProvider.overrideWithValue(account),
-        storedThemeProvider.overrideWithValue(theme),
+        storedChoicesProvider.overrideWithValue(choices),
       ],
       child: const PrEagleApp(),
     ),

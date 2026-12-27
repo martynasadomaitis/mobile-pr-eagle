@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
 import '../../core/file_size.dart';
@@ -9,10 +10,14 @@ import '../../core/models.dart';
 import '../../git_providers/providers.dart';
 import 'both_versions.dart';
 import 'file_versions.dart';
+import 'image_screen.dart';
+import 'separator.dart';
+import 'viewer_settings.dart';
+import 'zoomable_image.dart';
 
 /// An image before and after the change: below each other, or beside each other
-/// on a phone held sideways. Both have the same scale, and zoom and move
-/// together.
+/// on a phone held sideways. Each zooms and moves on its own, and the separator
+/// between them can be dragged.
 class ImageComparison extends StatelessWidget {
   const ImageComparison(this.version, {super.key});
 
@@ -27,154 +32,140 @@ class ImageComparison extends StatelessWidget {
   );
 }
 
-class _Panes extends StatefulWidget {
+class _Panes extends ConsumerStatefulWidget {
   const _Panes(this.pictures, {required this.isSvg});
 
   final Map<FileSide, Picture> pictures;
   final bool isSvg;
 
   @override
-  State<_Panes> createState() => _PanesState();
+  ConsumerState<_Panes> createState() => _PanesState();
 }
 
-class _PanesState extends State<_Panes> {
-  /// One for each way to hold the phone, because the images are elsewhere then.
-  final _zooms = {
-    for (final axis in Axis.values) axis: TransformationController(),
-  };
+class _PanesState extends ConsumerState<_Panes> {
+  static const _lineWidth = 1.0;
 
-  @override
-  void dispose() {
-    for (final zoom in _zooms.values) {
-      zoom.dispose();
-    }
-    super.dispose();
+  /// What stays of the image that the separator is dragged over.
+  static const _least = 72.0;
+
+  /// The share of the old image while the separator is dragged.
+  double? _dragged;
+
+  void _endDrag() {
+    final dragged = _dragged;
+    if (dragged == null) return;
+    final split = Separator.settle(dragged);
+    unawaited(ref.read(imageSplitProvider.notifier).choose(split));
+    setState(() => _dragged = null);
   }
 
   @override
   Widget build(BuildContext context) {
     final pictures = widget.pictures;
-    final sizes = pictures.values.map((each) => each.size).nonNulls;
-    final largest = sizes.fold(
+    final old = pictures[FileSide.old], now = pictures[FileSide.now];
+    if (old == null || now == null) {
+      return old == null ? _pane('New', now!) : _pane('Old', old);
+    }
+    final double split = _dragged ?? ref.watch(imageSplitProvider);
+    final sizes = [?old.size, ?now.size];
+    // Both have to fit in either place, for the same scale in equal places.
+    final fitting = sizes.fold(
       Size.zero,
       (most, size) => Size(
         math.max(most.width, size.width),
         math.max(most.height, size.height),
       ),
     );
-    final old = pictures[FileSide.old], now = pictures[FileSide.now];
     return LayoutBuilder(
       builder: (context, box) {
-        final direction = box.maxWidth > box.maxHeight
-            ? Axis.horizontal
-            : Axis.vertical;
-        return Flex(
-          direction: direction,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        final isWide = box.maxWidth > box.maxHeight;
+        final axis = isWide ? Axis.horizontal : Axis.vertical;
+        final room = (isWide ? box.maxWidth : box.maxHeight) - _lineWidth;
+        final least = math.min(_least, room / 2);
+        final first = (room * split).clamp(least, room - least);
+        final middle = first + _lineWidth / 2;
+        const touch = Separator.touchWidth;
+        return Stack(
+          fit: StackFit.expand,
           children: [
-            for (final MapEntry(key: side, value: picture)
-                in pictures.entries) ...[
-              if (side == FileSide.now && old != null)
+            Flex(
+              direction: axis,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: isWide ? first : null,
+                  height: isWide ? null : first,
+                  child: _pane('Old', old, fitting: fitting),
+                ),
                 SizedBox.square(
-                  dimension: 1,
+                  dimension: _lineWidth,
                   child: ColoredBox(color: context.colors.divider),
                 ),
-              Expanded(
-                child: _Pane(
-                  picture,
-                  name: side == FileSide.old ? 'Old' : 'New',
-                  change: side == FileSide.now && old != null
-                      ? sizeChangeLabel(old.bytes.length, now!.bytes.length)
-                      : null,
-                  isSvg: widget.isSvg,
-                  largest: largest,
-                  zoom: _zooms[direction]!,
+                Expanded(
+                  child: _pane('New', now, fitting: fitting, before: old),
                 ),
+              ],
+            ),
+            Positioned(
+              left: isWide ? middle - touch / 2 : 0,
+              top: isWide ? 0 : middle - touch / 2,
+              right: isWide ? null : 0,
+              bottom: isWide ? 0 : null,
+              width: isWide ? touch : null,
+              height: isWide ? null : touch,
+              child: Separator(
+                axis: axis,
+                position: middle,
+                onDrag: (position) => setState(
+                  () => _dragged =
+                      (position - _lineWidth / 2).clamp(least, room - least) /
+                      room,
+                ),
+                onDragEnd: _endDrag,
               ),
-            ],
+            ),
           ],
         );
       },
     );
   }
-}
 
-/// One version of an image, below its name and size.
-class _Pane extends StatelessWidget {
-  const _Pane(
-    this.picture, {
-    required this.name,
-    required this.change,
-    required this.isSvg,
-    required this.largest,
-    required this.zoom,
-  });
-
-  final Picture picture;
-  final String name;
-
-  /// How the size has changed, if there is another version.
-  final String? change;
-  final bool isSvg;
-
-  /// What has to fit in every pane.
-  final Size largest;
-  final TransformationController zoom;
-
-  static const _maxZoom = 12.0;
-
-  /// Tiny images are drawn larger, up to this. Drawings stay sharp at any size.
-  static const _maxScale = 4.0;
-
-  /// In pixels. The memory for more could run out.
-  static const _longestSide = 3000;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _pane(String name, Picture picture, {Size? fitting, Picture? before}) {
     final size = picture.size;
+    final title = '$name image';
     final about = [
       if (size != null) '${_number(size.width)} × ${_number(size.height)}',
       fileSizeLabel(picture.bytes.length),
-      ?change,
+      if (before != null)
+        sizeChangeLabel(before.bytes.length, picture.bytes.length),
     ].join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Equally tall for both images, or they would differ in scale.
-        Container(
-          height: 10 + MediaQuery.textScalerOf(context).scale(13) * 1.5,
-          color: context.colors.ground,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.centerLeft,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  TextSpan(
-                    text: '   $about',
-                    style: TextStyle(color: context.colors.mutedInk),
-                  ),
-                ],
-              ),
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-        ),
+        _PaneHeader(name, about),
         Expanded(
           child: size == null
-              ? const _Broken()
-              : InteractiveViewer(
-                  transformationController: zoom,
-                  maxScale: _maxZoom,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: LayoutBuilder(
-                      builder: (_, box) => Center(child: _image(size, box)),
+              ? const BrokenImage()
+              : ZoomableImage(
+                  picture,
+                  isSvg: widget.isSvg,
+                  label: title,
+                  fitting: fitting,
+                  // Tiny images are drawn larger, up to this.
+                  maxScale: 4,
+                  padding: const EdgeInsets.all(12),
+                  tapHint: 'see it on the whole screen',
+                  onTap: () => unawaited(
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => ImageScreen(
+                          picture,
+                          isSvg: widget.isSvg,
+                          title: title,
+                          about: about,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -183,61 +174,50 @@ class _Pane extends StatelessWidget {
     );
   }
 
-  Widget _image(Size size, BoxConstraints box) {
-    final fits = math.min(
-      box.maxWidth / largest.width,
-      box.maxHeight / largest.height,
-    );
-    final shown = size * (isSvg ? fits : math.min(fits, _maxScale));
-    final label = '$name image';
-    return SizedBox.fromSize(
-      size: shown,
-      // White where the image is transparent, also in the dark theme, because most
-      // images are made for a light one.
-      child: ColoredBox(
-        color: Colors.white,
-        child: isSvg
-            ? SvgPicture(svgLoader(picture.bytes), semanticsLabel: label)
-            : Image(
-                image: _photo(size),
-                fit: BoxFit.fill,
-                filterQuality: FilterQuality.medium,
-                semanticLabel: label,
-                errorBuilder: (_, _, _) => const _Broken(),
-              ),
-      ),
-    );
-  }
-
-  ImageProvider _photo(Size size) {
-    final image = MemoryImage(picture.bytes);
-    final shrink = _longestSide / size.longestSide;
-    if (shrink >= 1) return image;
-    // Not less than a pixel, for the shorter side of a very thin image.
-    return ResizeImage(
-      image,
-      width: math.max(1, (size.width * shrink).round()),
-      height: math.max(1, (size.height * shrink).round()),
-    );
-  }
-
   static String _number(double number) =>
       number.toStringAsFixed(number == number.roundToDouble() ? 0 : 1);
 }
 
-/// Takes the place of an image that cannot be read. On the ground of an image,
-/// or without one.
-class _Broken extends StatelessWidget {
-  const _Broken();
+/// The name and size of an image. Equally tall for both, or the images would
+/// differ in scale.
+class _PaneHeader extends StatelessWidget {
+  const _PaneHeader(this.name, this.about);
+
+  final String name;
+  final String about;
+
+  /// Text that does not fit gets smaller down to this. The rest is cut off.
+  static const _smallest = 0.7;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.colors.surface,
-    child: Center(
-      child: Text(
-        'This image cannot be shown.',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 16, color: context.colors.mutedInk),
+  Widget build(BuildContext context) => Container(
+    height: 10 + MediaQuery.textScalerOf(context).scale(13) * 1.5,
+    color: context.colors.ground,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    alignment: Alignment.centerLeft,
+    child: LayoutBuilder(
+      builder: (context, box) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: box.maxWidth / _smallest),
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                TextSpan(
+                  text: '   $about',
+                  style: TextStyle(color: context.colors.mutedInk),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13),
+          ),
+        ),
       ),
     ),
   );

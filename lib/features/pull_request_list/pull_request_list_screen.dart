@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router.dart';
+import '../../app/stored_choice.dart';
 import '../../app/theme.dart';
 import '../../app/widgets/avatar.dart';
 import '../../app/widgets/change_counts.dart';
@@ -18,6 +19,16 @@ import '../../git_providers/providers.dart';
 import '../demo_provider/demo_menu.dart';
 import 'pull_request_status.dart';
 
+/// The tab that shows. The app opens at the last one.
+final pullRequestTabProvider =
+    NotifierProvider<StoredChoice<PullRequestTab>, PullRequestTab>(
+      () => StoredChoice(
+        StoredChoiceKey.pullRequestTab,
+        PullRequestTab.values,
+        PullRequestTab.reviewing,
+      ),
+    );
+
 class PullRequestListScreen extends ConsumerStatefulWidget {
   const PullRequestListScreen({super.key});
 
@@ -27,49 +38,50 @@ class PullRequestListScreen extends ConsumerStatefulWidget {
 }
 
 class _PullRequestListScreenState extends ConsumerState<PullRequestListScreen> {
-  var _tab = PullRequestTab.reviewing;
-
   /// Null while the search field is closed.
   String? _query;
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    // The back button closes the search first.
-    canPop: _query == null,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) setState(() => _query = null);
-    },
-    child: Scaffold(
-      backgroundColor: context.colors.surface,
-      body: Column(
-        children: [
-          _Header(
-            tab: _tab,
-            query: _query,
-            onTab: (tab) => setState(() => _tab = tab),
-            onQuery: (query) => setState(() => _query = query),
-          ),
-          Expanded(
-            // Keeps clear of a camera beside the screen. The list itself keeps
-            // clear of the bottom edge.
-            child: SafeArea(
-              top: false,
-              bottom: false,
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                child: _PullRequests(
-                  key: ValueKey(_tab),
-                  tab: _tab,
-                  query: (_query ?? '').trim().toLowerCase(),
+  Widget build(BuildContext context) {
+    final tab = ref.watch(pullRequestTabProvider);
+    return PopScope(
+      // The back button closes the search first.
+      canPop: _query == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _query = null);
+      },
+      child: Scaffold(
+        backgroundColor: context.colors.surface,
+        body: Column(
+          children: [
+            _Header(
+              tab: tab,
+              query: _query,
+              onTab: ref.read(pullRequestTabProvider.notifier).choose,
+              onQuery: (query) => setState(() => _query = query),
+            ),
+            Expanded(
+              // Keeps clear of a camera beside the screen. The list itself keeps
+              // clear of the bottom edge.
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: _PullRequests(
+                    key: ValueKey(tab),
+                    tab: tab,
+                    query: (_query ?? '').trim().toLowerCase(),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Header extends ConsumerWidget {

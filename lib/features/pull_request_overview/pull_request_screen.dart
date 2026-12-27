@@ -53,6 +53,7 @@ class _PullRequestScreenState extends ConsumerState<PullRequestScreen> {
     ref
       ..read(showsAllLinesProvider)
       ..read(splitProvider)
+      ..read(imageSplitProvider)
       ..read(wrapsLinesProvider)
       ..read(zoomProvider);
   }

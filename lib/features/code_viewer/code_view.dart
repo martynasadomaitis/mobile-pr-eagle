@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -16,6 +15,7 @@ import 'code_document.dart';
 import 'code_line_painter.dart';
 import 'code_rows.dart';
 import 'code_selection.dart';
+import 'separator.dart';
 import 'sliver_rows.dart';
 
 /// What the arrows and the zoom button of a [CodeViewController] control.
@@ -848,8 +848,8 @@ class CodeViewState extends State<CodeView>
 
   void _endSplitDrag() {
     if (!_draggingControl) return;
-    // The middle is hard to hit by hand.
-    if ((_split - 0.5).abs() < 0.02) setState(() => _moveSplit(0.5));
+    final settled = Separator.settle(_split);
+    if (settled != _split) setState(() => _moveSplit(settled));
     _endControlDrag();
     widget.onSplit?.call(_split);
   }
@@ -1486,15 +1486,15 @@ class CodeViewState extends State<CodeView>
                 Positioned(
                   top: 0,
                   bottom: 0,
-                  left: _splitX - _Separator.touchWidth / 2,
-                  width: _Separator.touchWidth,
+                  left: _splitX - Separator.touchWidth / 2,
+                  width: Separator.touchWidth,
                   child: _SharedTouch(
                     // Comments lie over it, and can scroll sideways.
                     accepts: (local) => !_isOnInset(
-                      local.translate(_splitX - _Separator.touchWidth / 2, 0),
+                      local.translate(_splitX - Separator.touchWidth / 2, 0),
                     ),
-                    child: _Separator(
-                      x: _splitX,
+                    child: Separator(
+                      position: _splitX,
                       onDrag: _dragSplitTo,
                       onDragEnd: _endSplitDrag,
                     ),
@@ -1871,52 +1871,6 @@ class _RenderSharedTouch extends RenderProxyBox {
     // Lets the search for what was touched go on.
     return false;
   }
-}
-
-/// Moves the border between the old and the new lines when dragged sideways.
-/// Other touches still reach the code.
-class _Separator extends StatefulWidget {
-  const _Separator({
-    required this.x,
-    required this.onDrag,
-    required this.onDragEnd,
-  });
-
-  static const touchWidth = 48.0;
-
-  final double x;
-
-  /// Called with the new [x].
-  final ValueChanged<double> onDrag;
-  final VoidCallback onDragEnd;
-
-  @override
-  State<_Separator> createState() => _SeparatorState();
-}
-
-class _SeparatorState extends State<_Separator> {
-  /// How far the finger is from the separator. Null when it is not dragged.
-  double? _distance;
-
-  void _end() {
-    if (_distance == null) return;
-    _distance = null;
-    widget.onDragEnd();
-  }
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.translucent,
-    excludeFromSemantics: true,
-    // Follows the finger from where it went down.
-    dragStartBehavior: DragStartBehavior.down,
-    onHorizontalDragStart: (details) =>
-        _distance = details.globalPosition.dx - widget.x,
-    onHorizontalDragUpdate: (details) =>
-        widget.onDrag(details.globalPosition.dx - _distance!),
-    onHorizontalDragEnd: (_) => _end(),
-    onHorizontalDragCancel: _end,
-  );
 }
 
 /// One of the two drag handles. It keeps its own end of the selection even

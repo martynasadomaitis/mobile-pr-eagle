@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/app.dart';
+import 'package:pr_eagle/app/stored_choice.dart';
 import 'package:pr_eagle/core/markdown.dart';
 import 'package:pr_eagle/features/code_viewer/file_versions.dart';
 import 'package:pr_eagle/core/highlight/highlighter.dart';
@@ -144,7 +145,8 @@ final documentsAtOnce = documentReaderProvider.overrideWithValue(
   markdownBlocks,
 );
 
-/// Starts the whole app on demo data that answers at once.
+/// Starts the whole app on demo data that answers at once. After a restart, the
+/// phone still has what was stored.
 Future<DemoGitProvider> openApp(
   WidgetTester tester, {
   Size size = portrait,
@@ -152,8 +154,13 @@ Future<DemoGitProvider> openApp(
   FakeViewPadding padding = FakeViewPadding.zero,
   DemoGitProvider? provider,
   void Function(DemoGitProvider)? prepare,
+  bool isRestart = false,
 }) async {
-  clearStorage();
+  if (isRestart) {
+    await tester.pumpWidget(const SizedBox());
+  } else {
+    clearStorage();
+  }
   setScreen(tester, size: size, textScale: textScale, padding: padding);
   provider ??= DemoGitProvider();
   prepare?.call(provider);
@@ -165,6 +172,7 @@ Future<DemoGitProvider> openApp(
           (_, _) => const Session(isDemo: true),
         ),
         gitProviderProvider.overrideWithValue(provider),
+        storedChoicesProvider.overrideWithValue(await readStoredChoices()),
         colorsAtOnce,
         documentsAtOnce,
       ],

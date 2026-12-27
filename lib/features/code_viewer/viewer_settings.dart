@@ -13,9 +13,15 @@ final wrapsLinesProvider = NotifierProvider<StoredSetting<bool>, bool>(
   () => StoredSetting('viewer/wrapsLines', false),
 );
 
-/// The share of the width that the old code gets in side by side.
+/// The share of the width that the old code gets in side by side, and the old
+/// document in its preview.
 final splitProvider = NotifierProvider<StoredSetting<double>, double>(
   () => StoredSetting('viewer/split', 0.5),
+);
+
+/// The share of the screen that the old image gets above or beside the new one.
+final imageSplitProvider = NotifierProvider<StoredSetting<double>, double>(
+  () => StoredSetting('viewer/imageSplit', 0.5),
 );
 
 /// How large the code is, where 1 is 100%.

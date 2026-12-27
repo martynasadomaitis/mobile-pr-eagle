@@ -344,6 +344,33 @@ class SlidingBar extends StatelessWidget {
   );
 }
 
+/// The phone's own bar at the top.
+abstract final class StatusBar {
+  /// The open screens that hide it. One can lie over another, and closing it
+  /// must not bring the bar back for the one below.
+  static final _hiding = <Object>{};
+
+  /// Hides it until [screen] releases it.
+  static void hide(Object screen) => _change(() => _hiding.add(screen));
+
+  static void release(Object screen) => _change(() => _hiding.remove(screen));
+
+  static void _change(VoidCallback change) {
+    final wasHidden = _hiding.isNotEmpty;
+    change();
+    final isHidden = _hiding.isNotEmpty;
+    if (isHidden == wasHidden) return;
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: isHidden
+            ? const [SystemUiOverlay.bottom]
+            : SystemUiOverlay.values,
+      ),
+    );
+  }
+}
+
 /// A screen with a toolbar that lies over its content. On a phone held sideways
 /// it hides the phone's status bar, to leave more room.
 class ToolbarScreen extends StatefulWidget {
@@ -369,36 +396,17 @@ class ToolbarScreen extends StatefulWidget {
 }
 
 class _ToolbarScreenState extends State<ToolbarScreen> {
-  /// The open screens that hide the status bar. One can lie over another, and
-  /// closing it must not bring the bar back for the one below.
-  static final _hiding = <_ToolbarScreenState>{};
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final size = MediaQuery.sizeOf(context);
-    _hideStatusBar(size.width > size.height);
+    size.width > size.height ? StatusBar.hide(this) : StatusBar.release(this);
   }
 
   @override
   void dispose() {
-    _hideStatusBar(false);
+    StatusBar.release(this);
     super.dispose();
-  }
-
-  void _hideStatusBar(bool hide) {
-    final wasHidden = _hiding.isNotEmpty;
-    hide ? _hiding.add(this) : _hiding.remove(this);
-    final isHidden = _hiding.isNotEmpty;
-    if (isHidden == wasHidden) return;
-    unawaited(
-      SystemChrome.setEnabledSystemUIMode(
-        SystemUiMode.manual,
-        overlays: isHidden
-            ? const [SystemUiOverlay.bottom]
-            : SystemUiOverlay.values,
-      ),
-    );
   }
 
   @override

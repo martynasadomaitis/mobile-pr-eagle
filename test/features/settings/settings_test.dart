@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pr_eagle/app/stored_choice.dart';
 import 'package:pr_eagle/app/theme.dart';
 import 'package:pr_eagle/features/code_viewer/code_colors.dart';
 import 'package:pr_eagle/features/code_viewer/code_line_painter.dart';
 import 'package:pr_eagle/features/settings/settings_screen.dart';
-import 'package:pr_eagle/features/settings/theme_setting.dart';
 
 import '../../support/app.dart';
 
@@ -54,14 +54,17 @@ void main() {
       tester.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor,
       AppColors.dark.surface,
     );
-    expect(await ThemeSetting.read(), ThemeMode.dark);
+    expect((await readStoredChoices())['theme'], 'dark');
 
     // The phone no longer matters.
     await tapText(tester, 'Light');
     setPhone(tester, Brightness.dark);
     await tester.pumpAndSettle();
     expect(shown(tester), Brightness.light);
-    expect(await ThemeSetting.read(), ThemeMode.light);
+    expect((await readStoredChoices())['theme'], 'light');
+    await openApp(tester, isRestart: true);
+    expect(shown(tester), Brightness.light);
+    await openSettings(tester);
     await tapText(tester, 'Same as the phone');
     expect(shown(tester), Brightness.dark);
   });
@@ -75,9 +78,9 @@ void main() {
     await tapText(tester, 'Dark');
     expect(shown(tester), Brightness.dark);
     expect(tester.takeException(), isNull);
-    expect(await ThemeSetting.read(), ThemeMode.system);
+    expect(await readStoredChoices(), isEmpty);
     storage.isBroken = true;
-    expect(await ThemeSetting.read(), ThemeMode.system);
+    expect(await readStoredChoices(), isEmpty);
   });
 
   testWidgets('open code changes its colours with the phone', (tester) async {

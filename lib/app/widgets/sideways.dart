@@ -98,6 +98,30 @@ class SidewaysPart extends SingleChildRenderObjectWidget {
         ..onOverflow = onOverflow;
 }
 
+/// Content that is laid out at [contentWidth], of which only a part fits. It
+/// moves with [scroll] and is as tall as it needs to be.
+class SidewaysColumn extends SingleChildRenderObjectWidget {
+  const SidewaysColumn({
+    super.key,
+    required this.scroll,
+    required this.contentWidth,
+    required Widget super.child,
+  });
+
+  final ScrollController scroll;
+  final double contentWidth;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSidewaysColumn(scroll, contentWidth);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderSidewaysColumn)
+        ..scroll = scroll
+        ..contentWidth = contentWidth;
+}
+
 /// Draws its child at a distance that depends on a scroll position.
 ///
 /// Reads the position when it paints. The layout can change it without telling
@@ -159,7 +183,25 @@ class _RenderInPlace extends _RenderShifted {
   Offset get _shift => Offset(_x, 0);
 }
 
-class _RenderSidewaysPart extends _RenderShifted {
+/// Hides what is outside its own place.
+abstract class _RenderCut extends _RenderShifted {
+  _RenderCut(super.scroll);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      layer = context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        super.paint,
+        oldLayer: layer as ClipRectLayer?,
+      );
+
+  @override
+  Rect describeApproximatePaintClip(RenderObject child) => Offset.zero & size;
+}
+
+class _RenderSidewaysPart extends _RenderCut {
   _RenderSidewaysPart(super.scroll, this.onOverflow);
 
   ValueChanged<double> onOverflow;
@@ -176,17 +218,29 @@ class _RenderSidewaysPart extends _RenderShifted {
     size = constraints.biggest;
     onOverflow(child!.size.width - size.width);
   }
+}
+
+class _RenderSidewaysColumn extends _RenderCut {
+  _RenderSidewaysColumn(super.scroll, this._contentWidth);
+
+  double _contentWidth;
+  set contentWidth(double value) {
+    if (value == _contentWidth) return;
+    _contentWidth = value;
+    markNeedsLayout();
+  }
 
   @override
-  void paint(PaintingContext context, Offset offset) =>
-      layer = context.pushClipRect(
-        needsCompositing,
-        offset,
-        Offset.zero & size,
-        super.paint,
-        oldLayer: layer as ClipRectLayer?,
-      );
+  Offset get _shift => Offset(-_x, 0);
 
   @override
-  Rect describeApproximatePaintClip(RenderObject child) => Offset.zero & size;
+  void performLayout() {
+    child!.layout(
+      BoxConstraints.tightFor(width: _contentWidth),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(
+      Size(constraints.maxWidth, child!.size.height),
+    );
+  }
 }

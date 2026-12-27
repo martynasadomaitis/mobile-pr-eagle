@@ -20,9 +20,12 @@
 - A file name that does not fit in the toolbar gets smaller, up to a point.
 - A button in the viewer marks the file as reviewed or unreviewed.
 - Image files can be viewed and compared: the old and the new image both show.
+- The old and the new image zoom and move separately, because their shapes can differ.
+- The separator between the two images can be dragged, so that one takes almost the whole screen.
+- Tapping an image opens it full screen, where it zooms and moves the same way.
 - Transparent areas of an image show as white.
 - An SVG file shows either as code or as the drawn image.
-- A Markdown file also has a preview, which compares the old and the new document as they look to a reader.
+- A Markdown file also has a preview, which compares the old and the new document as they look to a reader. In landscape, the separator between them can be dragged, as in side by side.
 - For any binary file, the comparison shows how the file size has changed.
 - A toolbar button turns word wrap on. Files with one big line need it.
 
@@ -61,7 +64,10 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 
 **Images and other binary files**
 
-- `ImageComparison` shows the old image above the new one, or beside it in landscape. Both have the same scale, so a change in size is visible. Pinching zooms and moves both together. Turning the phone starts again without zoom. A new or deleted image has only one version.
+- `ImageComparison` shows the old image above the new one, or beside it in landscape. A new or deleted image has only one version.
+- Each one is a `ZoomableImage` with its own zoom, up to 12 times. When its place gets another size, as when the phone turns, it keeps the zoom and the part in the middle.
+- With the separator in the middle, both start at the same scale, so a change in size is visible. Dragging it makes one larger and the other smaller. At least 72 px of each stays, with its name. The position is remembered for every image, apart from the one for code. Like that one, it is a thin line without a handle, and settles in the middle.
+- A tap opens `ImageScreen`. The image fills the screen there, also a small one, and the phone's status bar is hidden. Another tap hides the toolbar or brings it back.
 - Above each image are its size in pixels, its file size, and how much that changed.
 - Transparent areas are white, in the dark theme too.
 - PNG, JPEG, GIF, WebP, BMP and ICO files count as images, by their name. So do AVIF and HEIC, which only newer phones can show. When an image cannot be shown, a message takes its place and the sizes stay.
@@ -75,6 +81,7 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - Markdown files have a "Preview" tab after the ones for code. It stays chosen for the next file with a preview, which is the image of an SVG file.
 - `compareBlocks` pairs the blocks of both documents: headings, paragraphs, tables, code blocks and single items of a list. A block has changed when it looks different. Breaking the same text into other lines, or empty lines in a list, change nothing. In very long documents, blocks that are there only once are paired first (`_onlyOnce`).
 - In landscape (`MarkdownComparison`), the old document is on the left and the new one on the right, with the same blocks beside each other. In portrait, the old version of a changed part is above the new one, and the rest shows once. Colours are the same as in code. Single changed words are not marked.
+- The separator in landscape works as in side by side, and both have the same remembered position. The wider side decides where text wraps. The narrower one scrolls sideways on its own (`SidewaysColumn`), after any wide table or code block under the finger (`_LowestFirst`). While the separator moves, the row at the top stays there (`_holdPlace`).
 - A new or deleted file shows once, without colours.
 - The arrows, the yellow light on a change and the hiding bars work as in code. Only blocks near the screen are built, so their heights are not known before. An arrow to a far change therefore starts the list again at that place (`_start`), instead of scrolling there. The other views of the file do not lose the place.
 - Text can be selected. In landscape, a selection over several blocks has the text of both sides. The preview cannot be zoomed or commented on, which the other tabs are for.
@@ -83,7 +90,7 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 
 **Toolbar and scrollbars**
 
-- `StoredSetting` keeps the zoom, the separator and the choices of unchanged lines and of wrapping on the phone, so they also apply after a restart.
+- `StoredSetting` keeps the zoom, both separators and the choices of unchanged lines and of wrapping on the phone, so they also apply after a restart.
 - The toolbar (`CodeToolbar`, built from the shared `Toolbar`) lies over the code in rows of 40 px. Portrait has a second row with the views and "Mark reviewed", and a bar at the bottom to move between files. Landscape fits everything in one row. `ToolbarScreen` hides the phone's status bar there.
 - A long file name goes down from 15 to 11 px. If it still does not fit, its end is cut off.
 - The bars slide away after scrolling down 24 px. They return after scrolling up 72 px and at both ends of the file, without moving the code. `BarScroll` measures this from the furthest place reached, so moving back and forth over less does nothing. Several short drags count together. With a screen reader, the bars always stay.

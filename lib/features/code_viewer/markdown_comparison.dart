@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
 import '../../app/widgets/markdown_text.dart';
+import '../../app/widgets/sideways.dart';
 import '../../app/widgets/toolbar.dart';
 import '../../core/markdown.dart';
 import '../../core/models.dart';
@@ -14,9 +17,12 @@ import 'both_versions.dart';
 import 'code_colors.dart';
 import 'code_view.dart';
 import 'file_versions.dart';
+import 'separator.dart';
+import 'viewer_settings.dart';
 
 /// A Markdown file as it looks to its readers, before and after the change. On
-/// a phone held sideways both are beside each other. Otherwise the old version
+/// a phone held sideways both are beside each other, with a separator that can
+/// be dragged. Otherwise the old version
 /// of whatever changed is above the new one.
 class MarkdownComparison extends StatelessWidget {
   const MarkdownComparison(
@@ -58,7 +64,7 @@ typedef _Row = ({
   int pair,
 });
 
-class _Comparison extends StatefulWidget {
+class _Comparison extends ConsumerStatefulWidget {
   const _Comparison({
     required this.old,
     required this.now,
@@ -75,14 +81,15 @@ class _Comparison extends StatefulWidget {
   final double bottomInset;
 
   @override
-  State<_Comparison> createState() => _ComparisonState();
+  ConsumerState<_Comparison> createState() => _ComparisonState();
 }
 
-class _ComparisonState extends State<_Comparison>
+class _ComparisonState extends ConsumerState<_Comparison>
     with SingleTickerProviderStateMixin
     implements ViewedChanges {
   /// Between the toolbar and the row that an arrow leads to.
   static const _gap = 12.0;
+  static const _moveTime = Duration(milliseconds: 250);
 
   late List<BlockPair> _pairs;
   bool _isWide = false;
@@ -106,6 +113,15 @@ class _ComparisonState extends State<_Comparison>
   late final _scroll = ScrollController(
     initialScrollOffset: _start == 0 ? 0 : -_line,
   );
+
+  /// The old and the new side each scroll sideways on their own, when the
+  /// separator leaves too little room for them.
+  final _sideScrolls = {
+    for (final side in FileSide.values) side: ScrollController(),
+  };
+
+  /// The share of the old side while the separator is dragged.
+  double? _dragged;
 
   /// Where the arrows have led, until the reader scrolls.
   int? _current;
@@ -175,6 +191,9 @@ class _ComparisonState extends State<_Comparison>
   void dispose() {
     widget.controller.detach(this);
     _scroll.dispose();
+    for (final scroll in _sideScrolls.values) {
+      scroll.dispose();
+    }
     _flash.dispose();
     super.dispose();
   }
@@ -344,9 +363,13 @@ class _ComparisonState extends State<_Comparison>
           position.minScrollExtent,
           position.maxScrollExtent,
         ),
-        duration: const Duration(milliseconds: 250),
+        duration: _moveTime,
         curve: Curves.easeOut,
       );
+    }
+    for (final scroll in _sideScrolls.values) {
+      if (!scroll.hasClients) continue;
+      scroll.animateTo(0, duration: _moveTime, curve: Curves.easeOut);
     }
     _updateLater();
   }
@@ -354,6 +377,36 @@ class _ComparisonState extends State<_Comparison>
   /// Only code can be zoomed.
   @override
   void resetZoom() {}
+
+  // --- Separator between the old and the new side
+
+  void _dragTo(double split) => setState(() {
+    if (_dragged == null) _holdPlace();
+    _dragged = split.clamp(CodeView.minSplit, CodeView.maxSplit);
+    _updateLater();
+  });
+
+  void _endDrag() {
+    final dragged = _dragged;
+    if (dragged == null) return;
+    final split = Separator.settle(dragged);
+    unawaited(ref.read(splitProvider.notifier).choose(split));
+    setState(() => _dragged = null);
+    _updateLater();
+  }
+
+  /// Starts the list at the row at the top, which then stays there while the
+  /// rows get other heights.
+  void _holdPlace() {
+    final position = _scroll.position;
+    // Stops any movement.
+    position.jumpTo(position.pixels);
+    final top = _top();
+    if (top == null || position.pixels <= position.minScrollExtent) return;
+    if (top.row == _start || top.row == 0) return;
+    _startAt(top.row);
+    position.correctPixels(-top.top);
+  }
 
   // --- Bars
 
@@ -416,37 +469,91 @@ class _ComparisonState extends State<_Comparison>
       child: SelectionArea(
         child: _Copied(
           isBlock: false,
-          child: CustomScrollView(
-            key: _area,
-            controller: _scroll,
-            physics: const _StaysInside(),
-            center: _start == 0 ? _room : _below,
-            slivers: [
-              SliverToBoxAdapter(
-                key: _room,
-                child: SizedBox(height: _line),
-              ),
-              SliverList.builder(
-                key: _above,
-                itemCount: _start,
-                itemBuilder: (_, index) => _buildRow(_start - 1 - index),
-              ),
-              SliverList.builder(
-                key: _below,
-                itemCount: _rows.length - _start,
-                itemBuilder: (_, index) => _buildRow(_start + index),
-              ),
-              SliverToBoxAdapter(
-                child: SizedBox(height: widget.bottomInset + _gap),
-              ),
-            ],
-          ),
+          child: _isWide ? _buildSides() : _buildRows(),
         ),
       ),
     );
   }
 
-  Widget _buildRow(int index) {
+  Widget _buildSides() {
+    final double split = _dragged ?? ref.watch(splitProvider);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        final left = width * split;
+        final widths = {FileSide.old: left, FileSide.now: width - left};
+        final widest = math.max(left, width - left);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            _LowestFirst(
+              children: [
+                _buildRows(widths: widths),
+                // Empty areas that take the drags. The rows move with them.
+                for (final MapEntry(key: side, value: scroll)
+                    in _sideScrolls.entries)
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: side == FileSide.old ? 0 : left,
+                    width: widths[side],
+                    child: ExcludeSemantics(
+                      child: SidewaysScrollbar(
+                        scroll: scroll,
+                        bottomInset: widget.bottomInset,
+                        child: SingleChildScrollView(
+                          controller: scroll,
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(width: widest),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            Positioned(
+              top: 0,
+              bottom: 0,
+              left: left - Separator.touchWidth / 2,
+              width: Separator.touchWidth,
+              child: Separator(
+                position: left,
+                onDrag: (position) => _dragTo(position / width),
+                onDragEnd: _endDrag,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// All rows. The two sides have [widths] when they are beside each other.
+  Widget _buildRows({Map<FileSide, double>? widths}) => CustomScrollView(
+    key: _area,
+    controller: _scroll,
+    physics: const _StaysInside(),
+    center: _start == 0 ? _room : _below,
+    slivers: [
+      SliverToBoxAdapter(
+        key: _room,
+        child: SizedBox(height: _line),
+      ),
+      SliverList.builder(
+        key: _above,
+        itemCount: _start,
+        itemBuilder: (_, index) => _buildRow(_start - 1 - index, widths),
+      ),
+      SliverList.builder(
+        key: _below,
+        itemCount: _rows.length - _start,
+        itemBuilder: (_, index) => _buildRow(_start + index, widths),
+      ),
+      SliverToBoxAdapter(child: SizedBox(height: widget.bottomInset + _gap)),
+    ],
+  );
+
+  Widget _buildRow(int index, Map<FileSide, double>? widths) {
     final row = _rows[index];
     final flashed = _flashed == null ? null : _changes[_flashed!];
     return CustomPaint(
@@ -454,17 +561,26 @@ class _ComparisonState extends State<_Comparison>
         colors: context.codeColors,
         old: row.isChanged && row.old != null,
         now: row.isChanged && row.now != null,
-        isWide: _isWide,
+        middle: widths?[FileSide.old],
         flash: flashed != null && index >= flashed.$1 && index <= flashed.$2
             ? _flash
             : null,
       ),
-      child: _isWide
+      child: widths != null
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final side in FileSide.values)
-                  Expanded(child: _buildBlock(row, side)),
+                for (final MapEntry(key: side, value: width) in widths.entries)
+                  SizedBox(
+                    width: width,
+                    // The wider side decides where text wraps. In the narrower
+                    // one, rows would get so tall that little fits a screen.
+                    child: SidewaysColumn(
+                      scroll: _sideScrolls[side]!,
+                      contentWidth: widths.values.reduce(math.max),
+                      child: _buildBlock(row, side),
+                    ),
+                  ),
               ],
             )
           : _buildBlock(row, row.old == null ? FileSide.now : FileSide.old),
@@ -495,6 +611,38 @@ class _ComparisonState extends State<_Comparison>
             child: text,
           )
         : text;
+  }
+}
+
+/// Children on top of each other that all get the touches, from the lowest to
+/// the highest. A wide table therefore moves before the side that it is on.
+class _LowestFirst extends Stack {
+  const _LowestFirst({super.children}) : super(fit: StackFit.expand);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderLowestFirst(
+    alignment: alignment,
+    textDirection: Directionality.maybeOf(context),
+    fit: fit,
+  );
+}
+
+class _RenderLowestFirst extends RenderStack {
+  _RenderLowestFirst({super.alignment, super.textDirection, super.fit});
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    var isHit = false;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final touched = child;
+      isHit |= result.addWithPaintOffset(
+        offset: (touched.parentData! as StackParentData).offset,
+        position: position,
+        hitTest: (result, position) =>
+            touched.hitTest(result, position: position),
+      );
+    }
+    return isHit;
   }
 }
 
@@ -570,7 +718,7 @@ class _RowGround extends CustomPainter {
     required this.colors,
     required this.old,
     required this.now,
-    required this.isWide,
+    required this.middle,
     required this.flash,
   }) : super(repaint: flash);
 
@@ -579,7 +727,9 @@ class _RowGround extends CustomPainter {
   /// Whether each version has something that the other one does not.
   final bool old;
   final bool now;
-  final bool isWide;
+
+  /// Between the two sides, if they are beside each other.
+  final double? middle;
 
   /// From 0 to 1 while the row lights up and fades.
   final Animation<double>? flash;
@@ -602,19 +752,19 @@ class _RowGround extends CustomPainter {
         );
     }
 
-    final middle = isWide ? size.width / 2 : 0.0;
+    final middle = this.middle;
     if (old) {
       fill(
         0,
-        isWide ? middle : size.width,
+        middle ?? size.width,
         colors.app.removedGround,
         colors.removedMark,
       );
     }
     if (now) {
-      fill(middle, size.width, colors.app.addedGround, colors.addedMark);
+      fill(middle ?? 0, size.width, colors.app.addedGround, colors.addedMark);
     }
-    if (isWide) {
+    if (middle != null) {
       canvas.drawRect(
         Rect.fromLTWH(middle - 0.5, 0, 1, size.height),
         Paint()..color = colors.app.divider,
@@ -627,6 +777,6 @@ class _RowGround extends CustomPainter {
       before.colors != colors ||
       before.old != old ||
       before.now != now ||
-      before.isWide != isWide ||
+      before.middle != middle ||
       before.flash != flash;
 }

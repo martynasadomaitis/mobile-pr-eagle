@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pr_eagle/app/router.dart';
+import 'package:pr_eagle/app/widgets/sideways.dart';
 import 'package:pr_eagle/app/widgets/toolbar.dart';
 import 'package:pr_eagle/core/models.dart';
 import 'package:pr_eagle/features/code_viewer/code_document.dart';
@@ -13,6 +14,8 @@ import 'package:pr_eagle/features/code_viewer/code_toolbar.dart';
 import 'package:pr_eagle/features/code_viewer/code_view.dart';
 import 'package:pr_eagle/features/code_viewer/file_viewer_screen.dart';
 import 'package:pr_eagle/features/code_viewer/gap_row.dart';
+import 'package:pr_eagle/features/code_viewer/image_comparison.dart';
+import 'package:pr_eagle/features/code_viewer/image_screen.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/demo/demo_images.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
@@ -875,14 +878,18 @@ void main() {
 
   group('images', () {
     const icons = 'Rename every icon';
+    Finder imageOf(String name) => find.descendant(
+      of: find.byType(InteractiveViewer),
+      matching: find.bySemanticsLabel('$name image'),
+    );
 
     testWidgets('show the old one above the new one', (tester) async {
+      final old = imageOf('Old');
+      final now = imageOf('New');
       await openFile(tester, 'logo.png', pullRequest: icons, isImage: true);
       expect(find.byType(CodeView), findsNothing);
       expect(find.textContaining('160 × 80 · 438 B'), findsOne);
       expect(find.textContaining('240 × 120 · 524 B · +86 B'), findsOne);
-      final old = find.bySemanticsLabel('Old image');
-      final now = find.bySemanticsLabel('New image');
       // At the same scale, so that the difference in size shows.
       expect(tester.getSize(now).width, tester.getSize(old).width * 1.5);
       expect(tester.getRect(old).bottom, lessThan(tester.getRect(now).top));
@@ -896,17 +903,10 @@ void main() {
       expect(tester.getRect(old).right, lessThan(tester.getRect(now).left));
     });
 
-    testWidgets('zoom together', (tester) async {
-      await openFile(tester, 'logo.png', pullRequest: icons, isImage: true);
-      final old = find.bySemanticsLabel('Old image');
-      final now = find.bySemanticsLabel('New image');
-      final before = tester.getRect(old);
-      final centre = tester.getCenter(now);
+    /// Moves two fingers apart around [centre].
+    Future<void> zoomIn(WidgetTester tester, Offset centre) async {
       final a = await tester.startGesture(centre - const Offset(20, 0));
-      final b = await tester.startGesture(
-        centre + const Offset(20, 0),
-        pointer: 9,
-      );
+      final b = await tester.startGesture(centre + const Offset(20, 0));
       for (var i = 0; i < 5; i++) {
         await a.moveBy(const Offset(-10, 0));
         await b.moveBy(const Offset(10, 0));
@@ -915,19 +915,187 @@ void main() {
       await a.up();
       await b.up();
       await tester.pumpAndSettle();
-      expect(tester.getRect(old).width, greaterThan(1.5 * before.width));
-      expect(
-        tester.getRect(now).width,
-        closeTo(1.5 * tester.getRect(old).width, 0.1),
-      );
+    }
 
-      // They are elsewhere on a turned phone, so there the zoom starts again.
-      await turnTo(tester, landscape);
-      final whole = Offset.zero & landscape;
-      for (final image in [old, now]) {
-        final place = tester.getRect(image);
-        expect(whole.expandToInclude(place), whole);
+    testWidgets('zoom and move on their own', (tester) async {
+      final old = imageOf('Old');
+      final now = imageOf('New');
+      await openFile(tester, 'logo.png', pullRequest: icons, isImage: true);
+      final oldBefore = tester.getRect(old), before = tester.getRect(now);
+      await zoomIn(tester, before.center);
+      final zoomed = tester.getRect(now);
+      expect(zoomed.width, greaterThan(1.5 * before.width));
+      await tester.drag(now, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(now).left, greaterThan(zoomed.left + 20));
+      expect(tester.getRect(old), oldBefore);
+
+      final moved = tester.getRect(now);
+      await zoomIn(tester, oldBefore.center);
+      expect(tester.getRect(old).width, greaterThan(1.5 * oldBefore.width));
+      expect(tester.getRect(now), moved);
+    });
+
+    testWidgets('keep the zoom and the place when the phone turns', (
+      tester,
+    ) async {
+      final now = imageOf('New');
+      await openFile(tester, 'logo.png', pullRequest: icons, isImage: true);
+      final before = tester.getRect(now);
+      await zoomIn(tester, before.center);
+      await tester.drag(now, const Offset(40, 0));
+      await tester.pumpAndSettle();
+      // The part of the image in the middle of its place.
+      double middle() {
+        final place = tester.getRect(
+          find.ancestor(of: now, matching: find.byType(InteractiveViewer)),
+        );
+        final image = tester.getRect(now);
+        return (place.center.dx - image.left) / image.width;
       }
+
+      final zoomed = tester.getRect(now);
+      final part = middle();
+      expect(part, isNot(closeTo(0.5, 0.01)));
+      await turnTo(tester, landscape);
+      expect(middle(), closeTo(part, 0.001));
+      await turnTo(tester, portrait);
+      expect(tester.getRect(now).left, closeTo(zoomed.left, 0.01));
+      expect(tester.getRect(now).width, closeTo(zoomed.width, 0.01));
+    });
+
+    for (final size in [portrait, landscape]) {
+      final isWide = size == landscape;
+      testWidgets('the separator moves, '
+          '${isWide ? 'sideways' : 'up and down'}', (tester) async {
+        final old = imageOf('Old');
+        final now = imageOf('New');
+        await openFile(
+          tester,
+          'logo.png',
+          pullRequest: icons,
+          size: size,
+          provider: _ChangingProvider()..bytes = _whitePng(400, 400),
+          isImage: true,
+        );
+        final before = tester.getSize(now);
+        expect(tester.getSize(old), before);
+        // The place of the new image.
+        Rect place() => tester.getRect(
+          find.ancestor(of: now, matching: find.byType(InteractiveViewer)),
+        );
+        // Just beside the line, on the image that it makes smaller.
+        Offset line() => isWide
+            ? place().centerLeft - const Offset(15, 0)
+            : Offset(place().center.dx, place().top - 45);
+        Offset by(double distance) =>
+            isWide ? Offset(distance, 0) : Offset(0, distance);
+
+        await tester.dragFrom(line(), by(-160));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(old).width, lessThan(before.width));
+        expect(tester.getSize(now).width, greaterThanOrEqualTo(before.width));
+
+        // Some of the other one always stays.
+        await tester.dragFrom(line(), by(-2000));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Old'), findsOne);
+        expect(
+          isWide ? place().width : place().height,
+          greaterThan((isWide ? size.width : size.height) * 0.7),
+        );
+        final end = place();
+
+        // It is remembered between files.
+        await tester.tap(find.byTooltip('Previous file'));
+        await waitForImages(tester);
+        await tester.tap(find.byTooltip('Next file'));
+        await waitForImages(tester);
+        expect(place(), end);
+
+        // It settles in the middle.
+        final room = tester.getRect(find.byType(ImageComparison));
+        final way = isWide
+            ? room.center.dx - line().dx - 15
+            : room.center.dy - line().dy - 15;
+        await tester.dragFrom(line(), by(way + 4));
+        await tester.pumpAndSettle();
+        final places = [
+          for (final image in [old, now])
+            tester.getSize(
+              find.ancestor(
+                of: image,
+                matching: find.byType(InteractiveViewer),
+              ),
+            ),
+        ];
+        expect(places.first, places.last);
+      });
+    }
+
+    testWidgets('a zoomed one can lose all its room and get it back', (
+      tester,
+    ) async {
+      await openFile(
+        tester,
+        'logo.png',
+        pullRequest: icons,
+        size: const Size(320, 480),
+        textScale: 2,
+        isImage: true,
+      );
+      final old = imageOf('Old'), now = imageOf('New');
+      Rect place(Finder image) => tester.getRect(
+        find.ancestor(of: image, matching: find.byType(InteractiveViewer)),
+      );
+      await zoomIn(tester, place(old).center);
+      final before = tester.getSize(now).width;
+      Offset line() => place(old).bottomCenter;
+      await tester.dragFrom(line(), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(old).isEmpty, isTrue);
+      expect(tester.getSize(now).width, greaterThan(before));
+      await tester.dragFrom(line(), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(now).isEmpty, isTrue);
+      expect(
+        tester.getRect(old).center,
+        offsetMoreOrLessEquals(place(old).center, epsilon: 0.5),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tap opens one on the whole screen', (tester) async {
+      final old = imageOf('Old');
+      final now = imageOf('New');
+      await openFile(tester, 'logo.png', pullRequest: icons, isImage: true);
+      await tester.tap(now);
+      await waitForImages(tester);
+      expect(find.byType(ImageScreen), findsOne);
+      expect(find.textContaining('240 × 120 · 524 B'), findsOne);
+      expect(old, findsNothing);
+      expect(tester.getSize(now).width, portrait.width);
+
+      await zoomIn(tester, tester.getCenter(now));
+      expect(tester.getSize(now), const Size(390, 195));
+      final zoomed = tester.getRect(now);
+      expect(zoomed.width, greaterThan(1.5 * portrait.width));
+      await tester.drag(now, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(now).left, greaterThan(zoomed.left + 20));
+
+      // Another tap hides the toolbar, which could cover something.
+      final back = find.byTooltip('Back').hitTestable();
+      expect(back, findsOne);
+      await tester.tap(find.byType(ImageScreen));
+      await tester.pumpAndSettle();
+      expect(back, findsNothing);
+      await tester.tap(find.byType(ImageScreen));
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageScreen), findsNothing);
+      expect(old, findsOne);
     });
 
     testWidgets('a deleted one has only an old version', (tester) async {
@@ -1327,6 +1495,132 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(rowOf('old')), before);
       expect(controller(tester).toolbarVisible, isTrue);
+    });
+
+    /// The part of the screen that a text gets on its side.
+    Rect placeOf(WidgetTester tester, String text) => tester.getRect(
+      find
+          .ancestor(
+            of: find.text(text, findRichText: true),
+            matching: find.byType(SidewaysColumn),
+          )
+          .first,
+    );
+
+    testWidgets('the separator gives one side more room', (tester) async {
+      final filler = 'and more words ' * 20;
+      await openDocument(tester, old: 'old $filler', now: 'new $filler');
+      await tapText(tester, 'Preview');
+      await turnTo(tester, landscape);
+      Rect old() => placeOf(tester, 'old $filler'.trim());
+      Rect now() => placeOf(tester, 'new $filler'.trim());
+      Offset textAt(String text) => tester.getTopLeft(
+        find.text('$text $filler'.trim(), findRichText: true),
+      );
+      expect(old().width, 422);
+      expect(now().left, 422);
+      final height = old().height;
+
+      // It can be dragged from just beside it.
+      await tester.dragFrom(const Offset(407, 300), const Offset(-211, 0));
+      await tester.pumpAndSettle();
+      expect(old().width, closeTo(211, 1));
+      expect(now().left, closeTo(211, 1));
+      // The wider side decides where lines wrap, so no row gets taller.
+      expect(old().height, lessThan(height));
+      expect(old().height, now().height);
+
+      // The narrow side scrolls sideways alone.
+      final before = (textAt('old'), textAt('new'));
+      await tester.dragFrom(const Offset(120, 100), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(textAt('old').dx, lessThan(before.$1.dx - 40));
+      expect(textAt('new'), before.$2);
+      await tester.dragFrom(const Offset(600, 100), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(textAt('new'), before.$2);
+
+      // The code beside each other has it at the same place.
+      await tapText(tester, 'Side by side');
+      expect(code(tester).split, closeTo(0.25, 0.01));
+      await tapText(tester, 'Preview');
+      expect(old().width, closeTo(211, 1));
+
+      // It stops before the edge, and settles in the middle.
+      await tester.dragFrom(const Offset(211, 300), const Offset(900, 0));
+      await tester.pumpAndSettle();
+      expect(old().width, closeTo(844 * 0.9, 0.1));
+      await tester.dragFrom(Offset(old().right, 300), const Offset(-330, 0));
+      await tester.pumpAndSettle();
+      expect(old().width, 422);
+      expect(textAt('old').dx, 14);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('dragging the separator keeps the place', (tester) async {
+      await openDocument(tester);
+      await tapText(tester, 'Preview');
+      await turnTo(tester, landscape);
+      for (var i = 0; i < 8; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -250));
+      }
+      await tester.pumpAndSettle();
+      // The first row that starts below the toolbar.
+      double topOf(Element text) =>
+          (text.renderObject! as RenderBox).localToGlobal(Offset.zero).dy;
+      final top = find
+          .textContaining('Paragraph', findRichText: true)
+          .evaluate()
+          .where((it) => it.widget is RichText && topOf(it) > 50)
+          .reduce((a, b) => topOf(a) <= topOf(b) ? a : b);
+      final text = (top.widget as RichText).text.toPlainText();
+      double y() =>
+          tester.getTopLeft(find.text(text, findRichText: true).first).dy;
+      final before = y();
+      final drag = await tester.startGesture(const Offset(422, 250));
+      for (var i = 0; i < 30; i++) {
+        await drag.moveBy(const Offset(-10, 0));
+        await tester.pump();
+        expect(y(), closeTo(before, 30), reason: '$i');
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(y(), closeTo(before, 30));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a wide table moves before the side that it is on', (
+      tester,
+    ) async {
+      final cells = [for (var i = 0; i < 12; i++) 'column$i'];
+      final table = [
+        '|${cells.join('|')}|',
+        '|${cells.map((_) => '---').join('|')}|',
+        '|${cells.join('|')}|',
+      ].join('\n');
+      await openDocument(tester, old: 'old\n\n$table', now: 'new\n\n$table');
+      await tapText(tester, 'Preview');
+      await turnTo(tester, landscape);
+      await tester.dragFrom(const Offset(422, 300), const Offset(-122, 0));
+      await tester.pumpAndSettle();
+      double x(String text) =>
+          tester.getTopLeft(find.text(text, findRichText: true).first).dx;
+      final before = (x('old'), x('column0'));
+      final y = tester
+          .getCenter(find.text('column0', findRichText: true).first)
+          .dy;
+      await tester.dragFrom(Offset(150, y), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(x('old'), before.$1);
+      expect(x('column0'), lessThan(before.$2 - 40));
+      // Beside the table, the side moves.
+      await tester.dragFrom(const Offset(150, 300), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(x('old'), lessThan(before.$1 - 40));
+      // The page still scrolls up and down, and the separator passes a table.
+      await tester.dragFrom(Offset(300, y), const Offset(122, 0));
+      await tester.pumpAndSettle();
+      expect(placeOf(tester, 'old').width, 422);
     });
 
     testWidgets('an empty one says so', (tester) async {
