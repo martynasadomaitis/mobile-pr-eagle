@@ -1,6 +1,6 @@
 # PR Eagle
 
-A Flutter app for reviewing pull requests on a phone. Start with [the implementation plan](docs/implementation-plan.md).
+A Flutter app for reviewing pull requests on a phone. Start with [the architecture](docs/architecture.md).
 
 ## Making a change
 
