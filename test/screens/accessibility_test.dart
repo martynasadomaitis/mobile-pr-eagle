@@ -72,6 +72,11 @@ void main() {
       await openBitbucket(tester, FakeBitbucket(), size: size);
       // The permissions are only text that can be copied.
       await check(tester, checksSize: false);
+      await tester.tap(find.text('GitHub'));
+      await tester.pumpAndSettle();
+      await check(tester, checksSize: false);
+      await tester.tap(find.text('Bitbucket'));
+      await tester.pumpAndSettle();
       await signIn(tester);
       await tapText(tester, 'billing-web');
       await check(tester);

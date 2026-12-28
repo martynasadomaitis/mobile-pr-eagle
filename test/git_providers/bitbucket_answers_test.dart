@@ -8,9 +8,10 @@ import 'package:http/testing.dart';
 import 'package:pr_eagle/core/models.dart';
 import 'package:pr_eagle/git_providers/bitbucket/bitbucket_api.dart';
 import 'package:pr_eagle/git_providers/bitbucket/bitbucket_git_provider.dart';
-import 'package:pr_eagle/git_providers/bitbucket/diff_files.dart';
+import 'package:pr_eagle/git_providers/diff_files.dart';
 import 'package:pr_eagle/git_providers/bitbucket/mentions.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
+import 'package:pr_eagle/git_providers/site_api.dart';
 
 import '../support/fake_bitbucket.dart';
 import 'git_provider_tests.dart';

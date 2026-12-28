@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'account.dart';
-import 'bitbucket/bitbucket_api.dart';
+import 'site_api.dart';
+import 'site_connection.dart';
 
 /// Where the app gets its pull requests from.
 @immutable
@@ -64,16 +65,21 @@ class Unsent {
 
 /// The connection of the signed-in user. Without one, every request fails as
 /// signed out.
-final bitbucketApiProvider = Provider((ref) {
-  final (email, token) = ref.watch(
+final siteConnectionProvider = Provider((ref) {
+  final (site, login, token) = ref.watch(
     sessionProvider.select(
-      (session) => (session.account?.email ?? '', session.account?.token ?? ''),
+      (session) => (
+        session.account?.site ?? GitSite.bitbucket,
+        session.account?.login ?? '',
+        session.account?.token ?? '',
+      ),
     ),
   );
   final session = ref.watch(sessionProvider.notifier);
-  return BitbucketApi(
+  return SiteConnection(
+    site,
     ref.watch(httpClientProvider),
-    email: email,
+    login: login,
     token: token,
     onSignedOut: () => session.expire(token),
   );
@@ -89,23 +95,17 @@ class SessionNotifier extends Notifier<Session> {
   @override
   Session build() => Session(accounts: ref.watch(storedAccountsProvider));
 
-  /// Whose token this is. Throws when Bitbucket does not accept it.
-  Future<Account> check({required String email, required String token}) async {
-    final api = BitbucketApi(
-      ref.read(httpClientProvider),
-      email: email,
-      token: token,
-    );
-    final user = await api.object(
-      BitbucketApi.url(['user'], {'fields': 'uuid,display_name'}),
-    );
-    return Account(
-      email: email,
-      token: token,
-      personId: user['uuid'] as String,
-      name: user['display_name'] as String,
-    );
-  }
+  /// Whose token this is. Throws when the site does not accept it.
+  Future<Account> check(
+    GitSite site, {
+    required String login,
+    required String token,
+  }) => SiteConnection(
+    site,
+    ref.read(httpClientProvider),
+    login: login,
+    token: token,
+  ).account();
 
   /// Adds a checked account and uses it. A known one keeps its repositories.
   Future<void> signIn(Account account) => _change(
@@ -135,7 +135,7 @@ class SessionNotifier extends Notifier<Session> {
     _store();
   }
 
-  /// Forgets a token that Bitbucket did not accept. If it was the one in use,
+  /// Forgets a token that the site did not accept. If it was the one in use,
   /// this returns to the sign-in screen.
   void expire(String token) {
     if (token.isEmpty) return;
@@ -179,37 +179,17 @@ class SessionNotifier extends Notifier<Session> {
   void leaveDemo() => state = Session(accounts: state.accounts);
 }
 
-/// The workspaces that the user of a connection belongs to, by their short
-/// names. Asking per connection keeps those of another account from showing
-/// while these load.
+/// The workspaces that the user of a connection can see, by their short names.
+/// Asking per connection keeps those of another account from showing while these
+/// load.
 final workspacesProvider = FutureProvider.autoDispose
-    .family<List<String>, BitbucketApi>(
-      (_, api) async => [
-        for (final each in await api.list(
-          BitbucketApi.url(
-            ['user', 'workspaces'],
-            {'pagelen': '100', 'fields': 'next,values.workspace.slug'},
-          ),
-        ))
-          (each['workspace'] as Json)['slug'] as String,
-      ]..sort(),
+    .family<List<String>, SiteConnection>(
+      (_, connection) => connection.workspaces(),
     );
 
 /// The repositories of a workspace that the user of a connection can see, with
 /// the last changed one first.
 final repositoriesProvider = FutureProvider.autoDispose
-    .family<List<String>, ({BitbucketApi api, String workspace})>(
-      (_, from) async => [
-        for (final each in await from.api.list(
-          BitbucketApi.url(
-            ['repositories', from.workspace],
-            {
-              'pagelen': '100',
-              'sort': '-updated_on',
-              'fields': 'next,values.full_name',
-            },
-          ),
-        ))
-          each['full_name'] as String,
-      ],
+    .family<List<String>, ({SiteConnection from, String workspace})>(
+      (_, asked) => asked.from.repositories(asked.workspace),
     );

@@ -57,7 +57,7 @@ class OtherAccounts extends ConsumerWidget {
               IconButton(
                 icon: const Icon(Icons.logout, size: 20),
                 color: context.colors.mutedInk,
-                tooltip: 'Sign out ${account.email}',
+                tooltip: 'Sign out ${account.login}',
                 onPressed: () => unawaited(askToSignOut(context, account)),
               ),
             ],
@@ -93,14 +93,16 @@ class AccountRow extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Text(account.email, style: muted),
+              Text(account.login, style: muted),
+              Text(
+                [account.site.label, ?account.workspace].join(' / '),
+                style: muted,
+              ),
               if (account.token.isEmpty)
                 Text(
                   'Needs a new token',
                   style: muted.copyWith(color: context.colors.attention),
-                )
-              else if (account.workspace case final workspace?)
-                Text(workspace, style: muted),
+                ),
             ],
           ),
         ),
@@ -130,11 +132,10 @@ Future<void> askToSignOut(BuildContext context, Account account) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final signsOut = await ask(
     context,
-    title: 'Sign out ${account.email}?',
+    title: 'Sign out ${account.login}?',
     text:
-        'This deletes the API token, the followed repositories and any unsent '
-        'texts of this account from this phone. You need a token to sign in '
-        'again.',
+        'This deletes the token, the followed repositories and any unsent texts '
+        'of this account from this phone. You need a token to sign in again.',
     no: 'Stay signed in',
     yes: 'Sign out',
   );

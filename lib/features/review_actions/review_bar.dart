@@ -44,8 +44,9 @@ class ReviewBar extends ConsumerWidget {
                   isApproved ? 'Approved' : 'Approve',
                   color: context.colors.added,
                   isFilled: isApproved,
-                  onPressed: () =>
-                      unawaited(_setApproved(context, ref, !isApproved)),
+                  onPressed: pullRequest.canBeApproved
+                      ? () => unawaited(_setApproved(context, ref, !isApproved))
+                      : null,
                 ),
               ),
             ),
@@ -168,7 +169,8 @@ class _DeclineSheetState extends ConsumerState<_DeclineSheet> {
               ),
               const SizedBox(height: 8),
               Text(
-                "A declined pull request can't be reopened. The branch stays.",
+                'This closes it without merging. The app cannot open it again. '
+                'The branch stays.',
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.45,

@@ -64,6 +64,9 @@ void main() {
 
       await openBitbucket(tester, FakeBitbucket(), size: size);
       await expectImage('sign_in');
+      await tapText(tester, 'GitHub');
+      await expectImage('sign_in_github');
+      await tapText(tester, 'Bitbucket');
       await signIn(tester);
       await tapText(tester, 'billing-web');
       await tapText(tester, 'billing-api');

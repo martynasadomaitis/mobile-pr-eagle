@@ -8,6 +8,7 @@ import 'package:pr_eagle/git_providers/bitbucket/bitbucket_api.dart';
 import 'package:pr_eagle/git_providers/bitbucket/bitbucket_mapping.dart';
 import 'package:pr_eagle/git_providers/demo/demo_git_provider.dart';
 import 'package:pr_eagle/git_providers/git_provider.dart';
+import 'package:pr_eagle/git_providers/site_api.dart';
 
 /// Answers like Bitbucket Cloud, with the pull requests of the demo. The shape
 /// of its answers was taken from real ones.

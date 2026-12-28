@@ -4,7 +4,6 @@ import '../core/conflicts.dart';
 import '../core/diff.dart';
 import '../core/highlight/highlighter.dart';
 import '../core/models.dart';
-import 'bitbucket/bitbucket_git_provider.dart';
 import 'demo/demo_git_provider.dart';
 import 'git_provider.dart';
 import 'session.dart';
@@ -22,11 +21,9 @@ final gitProviderProvider = Provider<GitProvider>((ref) {
       ),
     ),
   );
-  return BitbucketGitProvider(
-    ref.watch(bitbucketApiProvider),
-    me: me,
-    repositories: repositories,
-  );
+  return ref
+      .watch(siteConnectionProvider)
+      .provider(me: me, repositories: repositories);
 });
 
 /// Riverpod would retry failed requests by itself. That hides errors and uses

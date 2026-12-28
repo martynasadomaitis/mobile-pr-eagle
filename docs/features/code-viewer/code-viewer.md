@@ -59,7 +59,7 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 
 - The line numbers of a conflict have the same yellow ground as the "C" in the [file tree](../file-tree/file-tree.md), in every view of the code. The change track has yellow behind the marks of these lines. The toolbar says "Conflict" below the name of the file, also for images and in the preview.
 - A row below each conflict names the destination branch. "Show theirs" opens what that branch has there, up to 200 lines.
-- Bitbucket tells which files conflict, but not where. `GitProvider.destinationDiff` therefore gives what the destination branch changed since the branches parted. Bitbucket has that as the comparison of the pull request with its sides swapped.
+- Bitbucket tells which files conflict, but not where. `GitProvider.destinationDiff` therefore gives what the destination branch changed since the branches parted. Both sites have that as the comparison of the pull request with its sides swapped.
 - `findConflicts` compares it with the diff of the pull request, by the rules of Git's own merge. Changes that overlap or touch each other are in conflict, unless they are the same. Lines at the start and end of a conflict that both branches have are left out.
 - When the destination branch deleted or renamed the file, a note above the code says so. There is also one when the lines are not known, or did not load.
 
@@ -84,7 +84,7 @@ Built. [Comments](../comments/comments.md) appear between the lines.
 - Images are decoded at up to 3,000 pixels on the longer side, to save memory. A larger one is less sharp when zoomed in. Images of more than 1 MB load again after leaving them.
 - SVG files have an "Image" tab after the ones for code, and open there. From a comment they open as code, because comments show only there. One that Git takes for binary shows only as an image, and one without a size of its own only as code. The chosen tab stays for the next SVG file, and does not change what other files show. `flutter_svg` draws them. It leaves out what it does not know, such as styles in a `<style>` element, and never loads anything from the internet.
 - `SizeComparison` shows the old size, the new size and the change for other binary files. It also does so for images of more than 20 MB or 50 million pixels, which would need too much memory.
-- Bitbucket gives the size without the content. The old version is the one at the commit where the branches parted, as in the diff. The list of changed files has its address.
+- The Git site gives the size without the content. The old version is the one at the commit where the branches parted, as in the diff. Bitbucket has its address in the list of changed files. GitHub tells that commit when comparing the branches.
 
 **Markdown preview**
 

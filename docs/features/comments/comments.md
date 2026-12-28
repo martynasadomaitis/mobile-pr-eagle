@@ -10,7 +10,7 @@
 
 ## Implementation
 
-Built. Sending comments to Bitbucket is not yet checked with a real token.
+Built. Sending comments is not yet checked with a real token.
 
 **Where they show**
 
@@ -41,4 +41,7 @@ Built. Sending comments to Bitbucket is not yet checked with a real token.
 - Bitbucket uses `/pullrequests/{id}/comments`. `inline.path` with `inline.to` marks a new line and `inline.from` an old one, and `start_to` or `start_from` the first of several. Replies set `parent.id`, and are shown at the place of the comment they answer.
 - Only the first comment of a thread can be resolved, with `POST` or `DELETE` on `/comments/{id}/resolve`. Bitbucket refuses it when the thread is already like that. The app then loads the comment, and only shows an error if it is not what the user wanted. `resolvingProvider` holds what is on its way.
 - Bitbucket says which comments are outdated. Deleted comments without replies are left out, and so are the user's own ones that are not published yet.
+- GitHub has three kinds of comments: on the pull request (`/issues/{number}/comments`), in files (`/pulls/{number}/comments`), and the text of a review. They show together. Only those in files can be answered and resolved, so the others have no buttons for that (`Comment.canBeAnswered`). The text of a review can be changed but not deleted.
+- A user can have a review on GitHub's website that is not submitted yet. A comment in a file could become a part of it, and nobody else would see it. The app checks this first, and then asks to submit or discard that review.
+- On GitHub, a thread goes on with its next comment when the first one is deleted. Only the author of the pull request and people with write access can resolve a thread. GitHub takes comments only on changed lines and those near them, and the app shows its reason for the others.
 - Bitbucket writes mentions as codes, such as `@{557057:…}`. The app shows the names, and puts the codes back when a comment or description is sent. Emoji codes are shown as emoji.

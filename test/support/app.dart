@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:pr_eagle/app/app.dart';
 import 'package:pr_eagle/app/stored_choice.dart';
 import 'package:pr_eagle/core/markdown.dart';
@@ -20,6 +21,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:shared_preferences_platform_interface/types.dart';
 
 import 'fake_bitbucket.dart';
+import 'fake_github.dart';
 
 const portrait = Size(390, 844);
 const landscape = Size(844, 390);
@@ -183,11 +185,26 @@ Future<DemoGitProvider> openApp(
   return provider;
 }
 
-/// Starts the whole app with [site] as Bitbucket. Without a [stored] account,
-/// nobody is signed in. With [others], they are stored too.
+class _BothSites extends http.BaseClient {
+  _BothSites(this._bitbucket, this._gitHub);
+
+  final http.Client _bitbucket;
+  final http.Client _gitHub;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      (request.url.host == 'api.github.com' ? _gitHub : _bitbucket).send(
+        request,
+      );
+}
+
+/// Starts the whole app with [site] as Bitbucket, and [gitHub] if there is one.
+/// Without a [stored] account, nobody is signed in. With [others], they are
+/// stored too.
 Future<void> openBitbucket(
   WidgetTester tester,
   FakeBitbucket site, {
+  FakeGitHub? gitHub,
   Account? stored,
   List<Account> others = const [],
   Size size = portrait,
@@ -208,7 +225,9 @@ Future<void> openBitbucket(
         storedAccountsProvider.overrideWithValue(
           await const AccountStorage().read(),
         ),
-        httpClientProvider.overrideWithValue(site.client),
+        httpClientProvider.overrideWithValue(
+          gitHub == null ? site.client : _BothSites(site.client, gitHub.client),
+        ),
         colorsAtOnce,
         documentsAtOnce,
       ],
@@ -255,6 +274,21 @@ Future<void> waitForImages(WidgetTester tester) async {
 /// Pulls the visible list down to refresh it.
 Future<void> pullDown(WidgetTester tester, Finder list) async {
   await tester.fling(list, const Offset(0, 400), 1000);
+  await tester.pumpAndSettle();
+}
+
+/// Chooses GitHub on the sign-in screen, fills in the token and sends it.
+Future<void> signInToGitHub(
+  WidgetTester tester, {
+  String token = FakeGitHub.token,
+}) async {
+  await tester.tap(find.text('GitHub'));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byType(TextField), token);
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Sign in'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Sign in'));
   await tester.pumpAndSettle();
 }
 

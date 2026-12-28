@@ -211,42 +211,52 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     ],
   );
 
-  Widget _options(PullRequest pullRequest, MergeStrategy strategy) => _Section(
-    children: [
-      if (strategy.makesCommit) ...[
-        LabeledField(
-          'Commit message',
-          labelStyle: _heading,
-          field: TextField(
-            controller: _message,
-            onChanged: (_) => _hasOwnMessage = true,
-            enabled: !_isMerging,
-            minLines: 3,
-            maxLines: 8,
-            textCapitalization: TextCapitalization.sentences,
-            style: const TextStyle(fontSize: 15, height: 1.4),
-            decoration: textBox(context),
+  Widget _options(PullRequest pullRequest, MergeStrategy strategy) {
+    final mustDelete = pullRequest.mustDeleteSourceBranch;
+    return _Section(
+      children: [
+        if (strategy.makesCommit) ...[
+          LabeledField(
+            'Commit message',
+            labelStyle: _heading,
+            field: TextField(
+              controller: _message,
+              onChanged: (_) => _hasOwnMessage = true,
+              enabled: !_isMerging,
+              minLines: 3,
+              maxLines: 8,
+              textCapitalization: TextCapitalization.sentences,
+              style: const TextStyle(fontSize: 15, height: 1.4),
+              decoration: textBox(context),
+            ),
           ),
+          const SizedBox(height: 4),
+        ],
+        CheckboxListTile(
+          value:
+              mustDelete || (_deletesBranch ?? pullRequest.deletesSourceBranch),
+          enabled: !_isMerging && !mustDelete,
+          onChanged: (value) => setState(() => _deletesBranch = value),
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+          horizontalTitleGap: 6,
+          dense: true,
+          activeColor: context.colors.ink,
+          checkColor: context.colors.surface,
+          title: const Text(
+            'Delete the source branch after merging',
+            style: TextStyle(fontSize: 15),
+          ),
+          subtitle: mustDelete
+              ? const Text(
+                  'The repository is set to do this.',
+                  style: TextStyle(fontSize: 14),
+                )
+              : null,
         ),
-        const SizedBox(height: 4),
       ],
-      CheckboxListTile(
-        value: _deletesBranch ?? pullRequest.deletesSourceBranch,
-        enabled: !_isMerging,
-        onChanged: (value) => setState(() => _deletesBranch = value),
-        controlAffinity: ListTileControlAffinity.leading,
-        contentPadding: EdgeInsets.zero,
-        horizontalTitleGap: 6,
-        dense: true,
-        activeColor: context.colors.ink,
-        checkColor: context.colors.surface,
-        title: const Text(
-          'Delete the source branch after merging',
-          style: TextStyle(fontSize: 15),
-        ),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 extension on MergeStrategy {

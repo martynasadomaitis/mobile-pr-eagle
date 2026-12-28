@@ -8,7 +8,7 @@ import 'package:pr_eagle/git_providers/account.dart';
 import '../support/app.dart';
 
 Account _account(String id, {String token = 'token'}) =>
-    Account(email: '$id@example.com', token: token, personId: id, name: id);
+    Account(login: '$id@example.com', token: token, personId: id, name: id);
 
 void main() {
   const storage = AccountStorage();
@@ -32,6 +32,29 @@ void main() {
     final account = (await storage.read()).current!;
     expect((account.personId, account.token), ('a', 'secret'));
     expect(account.repositories, ['acme-pay/reports']);
+  });
+
+  test('reads accounts from before there was GitHub', () async {
+    await const FlutterSecureStorage().write(
+      key: 'account',
+      value: jsonEncode({
+        'current': 'b',
+        'accounts': [
+          for (final id in ['a', 'b'])
+            {
+              'email': '$id@example.com',
+              'token': 'secret',
+              'personId': id,
+              'name': id,
+              'repositories': ['acme-pay/reports'],
+            },
+        ],
+      }),
+    );
+    final read = await storage.read();
+    expect(ids(read), ['a', 'b']);
+    expect(read.current!.login, 'b@example.com');
+    expect(read.all.map((each) => each.site).toSet(), {GitSite.bitbucket});
   });
 
   test('stores several, and nothing when there are none', () async {

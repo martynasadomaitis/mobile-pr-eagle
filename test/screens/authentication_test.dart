@@ -6,18 +6,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:pr_eagle/app/app.dart';
+import 'package:pr_eagle/app/widgets/action_button.dart';
 import 'package:pr_eagle/features/authentication/repositories_screen.dart';
 import 'package:pr_eagle/features/authentication/sign_in_screen.dart';
+import 'package:pr_eagle/features/comments/comment_thread_view.dart';
 import 'package:pr_eagle/features/comments/comments.dart';
 import 'package:pr_eagle/features/review_actions/review_actions.dart';
 import 'package:pr_eagle/git_providers/account.dart';
+import 'package:pr_eagle/git_providers/git_provider.dart';
 import 'package:pr_eagle/git_providers/session.dart';
 
 import '../support/app.dart';
 import '../support/fake_bitbucket.dart';
+import '../support/fake_github.dart';
 
 const account = Account(
-  email: FakeBitbucket.email,
+  login: FakeBitbucket.email,
   token: FakeBitbucket.token,
   personId: FakeBitbucket.me,
   name: 'Milda E.',
@@ -25,7 +29,7 @@ const account = Account(
 );
 
 const other = Account(
-  email: FakeBitbucket.otherEmail,
+  login: FakeBitbucket.otherEmail,
   token: FakeBitbucket.otherToken,
   personId: FakeBitbucket.other,
   name: 'Jonas L.',
@@ -33,14 +37,14 @@ const other = Account(
 );
 
 const third = Account(
-  email: 'a-very-long-address-of-somebody@subsidiary.example.com',
+  login: 'a-very-long-address-of-somebody@subsidiary.example.com',
   token: '',
   personId: '{third}',
   name: 'Somebody With A Rather Long Name',
 );
 
 String base64Of(Account account) =>
-    'Basic ${base64Encode(utf8.encode('${account.email}:${account.token}'))}';
+    'Basic ${base64Encode(utf8.encode('${account.login}:${account.token}'))}';
 
 void main() {
   setUpAll(loadFonts);
@@ -332,6 +336,9 @@ void main() {
     final site = FakeBitbucket();
     await openBitbucket(tester, site);
     await tester.ensureVisible(find.text('Use demo data'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Use demo data'));
+    await tester.pumpAndSettle();
     await tapText(tester, 'Use demo data');
     expect(find.textContaining('Demo data /'), findsOneWidget);
     await tester.tap(find.byTooltip(RegExp('^Account')));
@@ -339,6 +346,183 @@ void main() {
     await tapText(tester, 'Leave the demo');
     expect(find.byType(SignInScreen), findsOneWidget);
     expect(site.requests, isEmpty);
+  });
+
+  group('GitHub', () {
+    const gitHubAccount = Account(
+      site: GitSite.github,
+      login: FakeGitHub.login,
+      token: FakeGitHub.token,
+      personId: FakeGitHub.me,
+      name: 'Milda E.',
+      repositories: ['acme-pay/billing-api'],
+    );
+
+    testWidgets('signs in with only a token', (tester) async {
+      final site = FakeBitbucket(), gitHub = FakeGitHub();
+      await openBitbucket(tester, site, gitHub: gitHub);
+      await signInToGitHub(tester, token: 'wrong');
+      expect(find.text('GitHub did not accept this token.'), findsOne);
+      expect(await stored(), isNull);
+      await signInToGitHub(tester, token: ' ${FakeGitHub.token}\n');
+
+      expect(find.byType(RepositoriesScreen), findsOne);
+      expect(find.text('Owner'), findsOne);
+      await tapText(tester, 'billing-api');
+      await tapText(tester, 'Follow 1 repository');
+      expect(find.text('GitHub / acme-pay'), findsOne);
+      await tapText(tester, 'All open');
+      expect(find.textContaining('billing-api #'), findsWidgets);
+      final account = (await stored())!;
+      expect((account.site, account.login), (GitSite.github, 'milda'));
+      expect(account.repositories, ['acme-pay/billing-api']);
+      expect(site.requests, isEmpty);
+    });
+
+    testWidgets('never gets the token of the other site', (tester) async {
+      await openBitbucket(tester, FakeBitbucket(), gitHub: FakeGitHub());
+      await tester.enterText(find.byType(TextField).last, FakeBitbucket.token);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'GitHub');
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.controller!.text, isEmpty);
+    });
+
+    testWidgets('is there beside Bitbucket, and each has its own requests', (
+      tester,
+    ) async {
+      final site = FakeBitbucket(), gitHub = FakeGitHub();
+      await openBitbucket(tester, site, gitHub: gitHub, stored: account);
+      await tester.tap(find.byTooltip(RegExp('^Account')));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Add an account');
+      await signInToGitHub(tester);
+      await tapText(tester, 'billing-api');
+      await tapText(tester, 'Follow 1 repository');
+      expect(find.text('GitHub / acme-pay'), findsOne);
+
+      final before = gitHub.requests.length;
+      await tester.tap(find.byTooltip('Account milda'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bitbucket / acme-pay'), findsOne);
+      await tapText(tester, account.login);
+      expect(find.text('Bitbucket / acme-pay'), findsOne);
+      expect(gitHub.requests, hasLength(before));
+      final all = await const AccountStorage().read();
+      expect(all.all.map((each) => each.site), GitSite.values);
+      expect(all.current!.site, GitSite.bitbucket);
+    });
+
+    testWidgets('an expired token asks for one of the same site', (
+      tester,
+    ) async {
+      await openBitbucket(
+        tester,
+        FakeBitbucket(),
+        gitHub: FakeGitHub(),
+        stored: gitHubAccount.copyWith(token: ''),
+      );
+      expect(find.text('Sign in to GitHub'), findsOne);
+      expect(find.textContaining('has expired'), findsOne);
+      await tapText(tester, 'Bitbucket');
+      expect(find.textContaining('has expired'), findsNothing);
+      await signInToGitHub(tester);
+      expect(find.text('GitHub / acme-pay'), findsOne);
+    });
+
+    testWidgets('offers only what works on the own pull request', (
+      tester,
+    ) async {
+      final gitHub = FakeGitHub();
+      final own = (await gitHub.demo.pullRequests(
+        PullRequestTab.mine,
+      )).firstWhere((each) => each.deletesSourceBranch && !each.isDraft);
+      await openBitbucket(
+        tester,
+        FakeBitbucket(),
+        gitHub: gitHub,
+        stored: gitHubAccount.copyWith(repositories: [own.id.repository]),
+      );
+      await tapText(tester, 'Mine');
+      await tapText(tester, own.title);
+      ActionButton button(String text) =>
+          tester.widget(find.widgetWithText(ActionButton, text));
+      expect(button('Approve').onPressed, isNull);
+      expect(button('Merge').onPressed, isNotNull);
+      await tester.tap(find.widgetWithText(ActionButton, 'Merge'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      final option = tester.widget<CheckboxListTile>(
+        find.byType(CheckboxListTile),
+      );
+      expect((option.value, option.enabled), (true, false));
+      expect(find.text('The repository is set to do this.'), findsOne);
+    });
+
+    testWidgets('lets the text of a review change, but not go', (tester) async {
+      final gitHub = FakeGitHub()..reviewText = 'Looks good to me';
+      await openBitbucket(
+        tester,
+        FakeBitbucket(),
+        gitHub: gitHub,
+        stored: gitHubAccount,
+      );
+      await tapText(tester, 'All open');
+      await tapText(tester, 'Cache exchange rates');
+      await tapText(tester, 'Comments');
+      Finder inReview(Finder button) => find.descendant(
+        of: find.ancestor(
+          of: find.text('Looks good to me'),
+          matching: find.byType(CommentThreadView),
+        ),
+        matching: button,
+      );
+      expect(inReview(find.byTooltip('Edit your comment')), findsOne);
+      expect(inReview(find.byTooltip('Delete your comment')), findsNothing);
+    });
+
+    testWidgets('has answers only to comments in files', (tester) async {
+      final gitHub = FakeGitHub();
+      await gitHub.demo.addComment((
+        repository: 'acme-pay/billing-api',
+        number: 482,
+      ), 'On all of it');
+      await openBitbucket(
+        tester,
+        FakeBitbucket(),
+        gitHub: gitHub,
+        stored: gitHubAccount,
+      );
+      await tapText(tester, 'All open');
+      await tapText(tester, 'Retry failed webhooks');
+      await tapText(tester, 'Comments');
+      final seen = <bool>{};
+      for (var i = 0; i < 4; i++) {
+        for (final view in tester.widgetList<CommentThreadView>(
+          find.byType(CommentThreadView),
+        )) {
+          if (view.thread.isResolved) continue;
+          final isInFile = view.thread.place != null;
+          seen.add(isInFile);
+          for (final button in [
+            find.text('Reply'),
+            find.byTooltip('Resolve'),
+          ]) {
+            expect(
+              find.descendant(of: find.byWidget(view), matching: button),
+              isInFile ? findsOne : findsNothing,
+            );
+          }
+        }
+        await tester.drag(
+          find.byType(CommentThreadView).first,
+          const Offset(0, -300),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(seen, {true, false});
+    });
   });
 
   group('several accounts', () {
@@ -389,10 +573,10 @@ void main() {
       await tester.pumpAndSettle();
       await tapText(tester, 'Add an account');
 
-      await signIn(tester, email: other.email, token: 'wrong');
+      await signIn(tester, email: other.login, token: 'wrong');
       expect(find.textContaining('did not accept this email'), findsOne);
       expect((await stored())!.personId, account.personId);
-      await signIn(tester, email: other.email, token: other.token);
+      await signIn(tester, email: other.login, token: other.token);
       expect(find.byType(RepositoriesScreen), findsOne);
       await tapText(tester, 'ledger-core');
       await tapText(tester, 'Follow 1 repository');
@@ -406,7 +590,7 @@ void main() {
       expect(all.of(account.personId)!.repositories, account.repositories);
 
       await openAccounts(tester);
-      await tapText(tester, account.email);
+      await tapText(tester, account.login);
       expect(find.text('All open'), findsNothing);
       expect(find.textContaining('billing-api #'), findsWidgets);
       expect(find.textContaining('ledger-core #'), findsNothing);
@@ -416,7 +600,7 @@ void main() {
     testWidgets('adding a known one gives it the new token', (tester) async {
       await open(tester, first: account.copyWith(token: 'older'));
       expect(find.byType(SignInScreen), findsOne);
-      await tapText(tester, other.email);
+      await tapText(tester, other.login);
       await openAccounts(tester);
       await tester.ensureVisible(find.text('Add an account'));
       await tapText(tester, 'Add an account');
@@ -441,15 +625,15 @@ void main() {
       await tester.tap(find.byTooltip(RegExp('^Account')));
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
-      await tester.tap(find.text(other.email));
+      await tester.tap(find.text(other.login));
       await tester.pump(const Duration(seconds: 1));
       final sent = site.requests.length;
       gate.complete();
       await tester.pumpAndSettle();
-      expect(sendersOf('POST'), {account.email});
+      expect(sendersOf('POST'), {account.login});
       expect(
         site.senders.skip(sent).toSet(),
-        containsAll([account.email, other.email]),
+        containsAll([account.login, other.login]),
       );
       expect(tester.takeException(), isNull);
       expect(find.byType(SnackBar), findsNothing);
@@ -461,11 +645,11 @@ void main() {
       await tapText(tester, 'Comments 5');
       await tester.tap(find.byTooltip('Delete your comment').first);
       await tester.pumpAndSettle();
-      await switchTo(tester, other.email);
+      await switchTo(tester, other.login);
       expect(sendersOf('DELETE'), isEmpty);
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
-      expect(sendersOf('DELETE'), {account.email});
+      expect(sendersOf('DELETE'), {account.login});
     });
 
     testWidgets('each keeps their own unsent texts', (tester) async {
@@ -510,13 +694,13 @@ void main() {
       await open(tester);
       await openAccounts(tester);
       await tapText(tester, 'Sign out');
-      expect(find.text('Sign out ${account.email}?'), findsOne);
+      expect(find.text('Sign out ${account.login}?'), findsOne);
       await tester.tap(find.text('Sign out').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('billing-api #'), findsWidgets);
       await openAccounts(tester);
-      expect(find.text(account.email), findsNothing);
-      expect(find.text(other.email), findsOne);
+      expect(find.text(account.login), findsNothing);
+      expect(find.text(other.login), findsOne);
       expect(find.text('Other accounts'), findsNothing);
       final all = await const AccountStorage().read();
       expect(all.all.map((each) => each.personId), [other.personId]);
@@ -526,11 +710,11 @@ void main() {
     testWidgets('one that is not in use can be signed out', (tester) async {
       await open(tester);
       await openAccounts(tester);
-      await tester.tap(find.byTooltip('Sign out ${other.email}'));
+      await tester.tap(find.byTooltip('Sign out ${other.login}'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign out').last);
       await tester.pumpAndSettle();
-      expect(find.text(other.email), findsNothing);
+      expect(find.text(other.login), findsNothing);
       expect((await stored())!.personId, account.personId);
       expect((await const AccountStorage().read()).all, hasLength(1));
     });
@@ -553,16 +737,16 @@ void main() {
 
       await openAccounts(tester);
       expect(find.text('Needs a new token'), findsOne);
-      await tapText(tester, account.email);
+      await tapText(tester, account.login);
       expect(find.byType(SignInScreen), findsOne);
       expect(find.textContaining('has expired'), findsOne);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).controller!.text,
-        account.email,
+        account.login,
       );
       // There is a way back without a new token.
-      await tester.ensureVisible(find.text(other.email));
-      await tapText(tester, other.email);
+      await tester.ensureVisible(find.text(other.login));
+      await tapText(tester, other.login);
       expect(find.byType(SignInScreen), findsNothing);
       expect(find.textContaining('billing-api #'), findsWidgets);
     });
@@ -581,7 +765,7 @@ void main() {
       await tapText(tester, 'Add an account');
       final gate = site.gate = Completer();
       final [name, token] = find.byType(TextField).evaluate().toList();
-      await tester.enterText(find.byWidget(name.widget), other.email);
+      await tester.enterText(find.byWidget(name.widget), other.login);
       await tester.enterText(find.byWidget(token.widget), other.token);
       await tester.pump();
       await tapNow(tester, find.text('Sign in'));
@@ -600,8 +784,8 @@ void main() {
       await tester.enterText(find.byType(TextField).last, account.token);
       await tester.pump();
       await tapNow(tester, find.text('Sign in'));
-      await tester.ensureVisible(find.text(other.email));
-      await tapNow(tester, find.text(other.email));
+      await tester.ensureVisible(find.text(other.login));
+      await tapNow(tester, find.text(other.login));
       gate.complete();
       await tester.pumpAndSettle();
       expect((await stored())!.personId, other.personId);
@@ -621,7 +805,7 @@ void main() {
       expect(find.text('billing-api'), findsOne);
       await openAccounts(tester);
       final gate = site.gate = Completer();
-      await tapNow(tester, find.text(other.email));
+      await tapNow(tester, find.text(other.login));
       expect(find.byType(RepositoriesScreen), findsOne);
       expect(find.text('billing-api'), findsNothing);
       expect(find.text('acme-pay'), findsNothing);
@@ -640,7 +824,7 @@ void main() {
       await tapNow(tester, find.byTooltip('Back'));
       await tapNow(tester, find.byTooltip(RegExp('^Account')));
       site.gate = null;
-      await tapNow(tester, find.text(other.email));
+      await tapNow(tester, find.text(other.login));
       final loading = site.gate = Completer();
       await tapNow(tester, find.textContaining('Retry failed webhooks'));
       expect(find.text('You'), findsNothing);
@@ -650,7 +834,7 @@ void main() {
       await tester.pumpAndSettle();
       // Jonas has approved it before.
       expect(find.text('Approved'), findsAtLeast(2));
-      expect(sendersOf('POST'), {account.email});
+      expect(sendersOf('POST'), {account.login});
     });
 
     testWidgets('declining and drafts stay with who started them', (
@@ -673,8 +857,8 @@ void main() {
         await tester.pumpAndSettle();
         await done;
       }
-      expect(sendersOf('PUT'), {account.email});
-      expect(sendersOf('POST'), {account.email});
+      expect(sendersOf('PUT'), {account.login});
+      expect(sendersOf('POST'), {account.login});
       expect(
         site.requests.where((each) => each.endsWith('/decline')),
         hasLength(1),
@@ -696,7 +880,7 @@ void main() {
       gate.complete();
       await tester.pumpAndSettle();
       await done;
-      expect(sendersOf('POST'), {account.email});
+      expect(sendersOf('POST'), {account.login});
       expect(
         site.requests.where((each) => each.endsWith('/decline')),
         hasLength(1),
@@ -707,12 +891,12 @@ void main() {
       await open(tester);
       await tapText(tester, 'All open');
       expect(find.textContaining('reports #'), findsWidgets);
-      expect(find.byTooltip('Account ${account.email}'), findsOne);
-      await switchTo(tester, other.email);
-      expect(find.byTooltip('Account ${other.email}'), findsOne);
+      expect(find.byTooltip('Account ${account.login}'), findsOne);
+      await switchTo(tester, other.login);
+      expect(find.byTooltip('Account ${other.login}'), findsOne);
       final asked = [
         for (final (index, each) in site.requests.indexed)
-          if (site.senders[index] == other.email) each,
+          if (site.senders[index] == other.login) each,
       ];
       expect(asked.first, endsWith('/billing-api/pullrequests'));
       expect(asked.where((each) => each.contains('/reports/')), isEmpty);
@@ -744,11 +928,11 @@ void main() {
         others: [other.copyWith(repositories: [])],
       );
       await openAccounts(tester);
-      await tapText(tester, other.email);
+      await tapText(tester, other.login);
       expect(find.byType(RepositoriesScreen), findsOne);
       await tapText(tester, 'reports');
       await openAccounts(tester);
-      await tapText(tester, account.email);
+      await tapText(tester, account.login);
       expect(find.byType(RepositoriesScreen), findsNothing);
       expect(find.textContaining('billing-api #'), findsWidgets);
     });

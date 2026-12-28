@@ -1,6 +1,6 @@
 # Mobile Pull Request Eagle
 
-A Flutter app for convenient reviewing of pull requests on a phone, supporting multiple git cloud providers. For now - only Bitbucket Cloud is supported with later ones to be added when a need arises.
+A Flutter app for convenient reviewing of pull requests on a phone, supporting multiple git cloud providers. For now - Bitbucket Cloud and GitHub are supported with later ones to be added when a need arises.
 
 The motivation for this project comes from the fact that currently there are many projects, where AI writes code and creates a lot of pull requests, which (still) sometimes need human attention, but the common approach is that you need a laptop to see PR code properly. However, I find myself many times in situations, where I do not have PC by my side, but I have free time for review. Since I have not found any convenient apps for PR reviewing and git-provider websites are mostly unsuitable for mobile-reviewing, I wanted to create an app where it could be as convenient as it is possible on small screen - therefore this project was born.
 
@@ -32,7 +32,7 @@ The whole review happens on the phone: find a pull request, read its changes, di
 
 | Feature | Covers |
 |---|---|
-| [Authentication](docs/features/authentication/authentication.md) | Bitbucket sign-in, several accounts, workspace and repository choice |
+| [Authentication](docs/features/authentication/authentication.md) | Signing in to Bitbucket and GitHub, several accounts, workspace and repository choice |
 | [Pull request list](docs/features/pull-request-list/pull-request-list.md) | Reviewing, Mine, Drafts and All open filters, search |
 | [Pull request overview](docs/features/pull-request-overview/pull-request-overview.md) | Description, reviewers, build status, merge conflicts |
 | [File tree](docs/features/file-tree/file-tree.md) | Changed files as a dense tree, search |
@@ -59,7 +59,7 @@ flutter pub get
 flutter run
 ```
 
-To try it without a Bitbucket account, tap "Use demo data" on the sign-in screen. Release builds do not have this button.
+To try it without an account, tap "Use demo data" on the sign-in screen. Release builds do not have this button.
 
 ## Release it
 

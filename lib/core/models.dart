@@ -70,6 +70,8 @@ class PullRequest {
     this.commentCount = 0,
     this.mergeStrategies = const [MergeStrategy.mergeCommit],
     this.deletesSourceBranch = false,
+    this.mustDeleteSourceBranch = false,
+    this.canBeApproved = true,
   });
 
   final PullRequestId id;
@@ -97,6 +99,13 @@ class PullRequest {
 
   /// Whether the author wants the source branch deleted after merging.
   final bool deletesSourceBranch;
+
+  /// Whether the Git site deletes the source branch whatever the user chooses.
+  final bool mustDeleteSourceBranch;
+
+  /// Whether the user may approve it. Some Git sites do not let authors approve
+  /// their own pull requests.
+  final bool canBeApproved;
 
   Revision get revision => (id: id, commit: commit);
 
@@ -152,6 +161,8 @@ class PullRequest {
     commentCount: commentCount ?? this.commentCount,
     mergeStrategies: mergeStrategies,
     deletesSourceBranch: deletesSourceBranch,
+    mustDeleteSourceBranch: mustDeleteSourceBranch,
+    canBeApproved: canBeApproved,
   );
 }
 
@@ -283,6 +294,8 @@ class Comment {
     this.isOutdated = false,
     this.isDeleted = false,
     this.isResolved = false,
+    this.canBeAnswered = true,
+    this.canBeDeleted = true,
   });
 
   final String id;
@@ -308,6 +321,13 @@ class Comment {
   /// Whether the thread that starts with this comment is done.
   final bool isResolved;
 
+  /// Whether it can have replies and be resolved. Some Git sites allow that only
+  /// for comments in files.
+  final bool canBeAnswered;
+
+  /// Whether its author can delete it.
+  final bool canBeDeleted;
+
   Comment copyWith({
     String? text,
     CommentPlace? place,
@@ -324,5 +344,7 @@ class Comment {
     isOutdated: isOutdated ?? this.isOutdated,
     isDeleted: isDeleted ?? this.isDeleted,
     isResolved: isResolved ?? this.isResolved,
+    canBeAnswered: canBeAnswered,
+    canBeDeleted: canBeDeleted,
   );
 }

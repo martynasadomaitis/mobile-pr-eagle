@@ -148,20 +148,22 @@ class CommentThreadView extends ConsumerWidget {
           : null,
     );
     final buttons = [
-      // It would take away what the user is writing about.
-      if (canReply &&
-          !_isWriting &&
-          !thread.isResolved &&
-          !thread.first.comment.isDeleted)
-        _IconAction(
-          Icons.check_circle_outline,
-          tooltip: 'Resolve',
-          color: context.colors.added,
-          onPressed: _isBusy(ref)
-              ? null
-              : () => _setResolved(context, ref, isResolved: true),
-        ),
-      reply,
+      if (thread.first.comment.canBeAnswered) ...[
+        // It would take away what the user is writing about.
+        if (canReply &&
+            !_isWriting &&
+            !thread.isResolved &&
+            !thread.first.comment.isDeleted)
+          _IconAction(
+            Icons.check_circle_outline,
+            tooltip: 'Resolve',
+            color: context.colors.added,
+            onPressed: _isBusy(ref)
+                ? null
+                : () => _setResolved(context, ref, isResolved: true),
+          ),
+        reply,
+      ],
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -333,13 +335,14 @@ class _CommentView extends ConsumerWidget {
                 color: context.colors.link,
                 onPressed: edit,
               ),
-              _IconAction(
-                Icons.delete_outline,
-                tooltip: 'Delete your comment',
-                color: context.colors.removed,
-                onPressed: () =>
-                    unawaited(_deleteWithUndo(context, ref, id, comment)),
-              ),
+              if (comment.canBeDeleted)
+                _IconAction(
+                  Icons.delete_outline,
+                  tooltip: 'Delete your comment',
+                  color: context.colors.removed,
+                  onPressed: () =>
+                      unawaited(_deleteWithUndo(context, ref, id, comment)),
+                ),
             ],
             ...actions,
           ],

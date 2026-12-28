@@ -10,6 +10,7 @@ import '../../app/widgets/action_button.dart';
 import '../../app/widgets/load_error.dart';
 import '../../app/widgets/text_box.dart';
 import '../../app/widgets/toolbar.dart';
+import '../../git_providers/account.dart';
 import '../../git_providers/providers.dart';
 import '../../git_providers/session.dart';
 
@@ -50,8 +51,8 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final api = ref.watch(bitbucketApiProvider);
-    final loadedWorkspaces = ref.watch(workspacesProvider(api));
+    final from = ref.watch(siteConnectionProvider);
+    final loadedWorkspaces = ref.watch(workspacesProvider(from));
     final workspaces = loadedWorkspaces.value;
     final followed = ref.watch(
       sessionProvider.select((session) => session.account?.workspace),
@@ -65,7 +66,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
             : workspaces.firstOrNull);
     final ofWorkspace = workspace == null
         ? null
-        : repositoriesProvider((api: api, workspace: workspace));
+        : repositoriesProvider((from: from, workspace: workspace));
     final loaded = ofWorkspace == null ? null : ref.watch(ofWorkspace);
     final repositories = loaded?.value ?? const <String>[];
     // Others may have been deleted, or belong to another workspace.
@@ -112,7 +113,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                 child: loadedWorkspaces.hasFailed
                     ? LoadError(
                         error: loadedWorkspaces.error!,
-                        onRetry: () => ref.invalidate(workspacesProvider(api)),
+                        onRetry: () => ref.invalidate(workspacesProvider(from)),
                       )
                     : loaded != null && loaded.hasFailed
                     ? LoadError(
@@ -120,7 +121,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                         onRetry: () => ref.invalidate(ofWorkspace!),
                       )
                     : (workspaces?.isEmpty ?? false)
-                    ? const _Nothing('This account has no workspace.')
+                    ? const _Nothing('This account cannot see any repository.')
                     : loaded?.value == null
                     ? const Center(child: CircularProgressIndicator())
                     : _list(repositories),
@@ -138,9 +139,10 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
         child: Row(
           spacing: 12,
           children: [
-            const Text(
-              'Workspace',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            Text(
+              (ref.watch(sessionProvider).account?.site ?? GitSite.bitbucket)
+                  .groupName,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
             Expanded(
               child: DropdownButton<String>(
@@ -188,7 +190,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     if (shown.isEmpty) {
       return _Nothing(
         repositories.isEmpty
-            ? 'You cannot see any repository in this workspace.'
+            ? 'You cannot see any repository here.'
             : 'No repositories match.',
       );
     }

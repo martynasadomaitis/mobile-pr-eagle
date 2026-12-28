@@ -242,9 +242,9 @@ void gitProviderTests(GitProvider Function() create) {
       provider.addComment(id, 'Late', place: place, commit: 'another'),
       throwsGitFailure(GitFailure.conflict),
     );
-    // A comment with replies stays, without its text.
+    // A comment with replies can stay, without its text.
     await provider.deleteComment(id, first.id);
-    expect((await find(first))!.isDeleted, isTrue);
+    expect((await find(first))?.isDeleted, isNot(isFalse));
     expect((await find(reply))!.isDeleted, isFalse);
     await provider.deleteComment(id, general.id);
     expect(await find(general), isNull);
@@ -257,8 +257,14 @@ void gitProviderTests(GitProvider Function() create) {
 
   test('resolves threads and opens them again', () async {
     final provider = create();
-    final PullRequest(:id) = await other(provider);
-    final first = await provider.addComment(id, 'One');
+    final PullRequest(:id, :revision) = await other(provider);
+    final path = (await provider.changedFiles(revision)).first.path;
+    final first = await provider.addComment(
+      id,
+      'One',
+      place: (path: path, lines: null),
+    );
+    expect(first.canBeAnswered, isTrue);
     final reply = await provider.addComment(id, 'Two', replyTo: first.id);
     expect(first.isResolved, isFalse);
     Future<Map<String, bool>> resolved() async => {
@@ -419,9 +425,11 @@ void gitProviderTests(GitProvider Function() create) {
 
   test('turns one into a draft and back, and changes nothing else', () async {
     final provider = create();
-    final before = (await provider.pullRequests(
-      PullRequestTab.all,
-    )).firstWhere((p) => p.approvals > 0 && p.description.isNotEmpty);
+    // The list can lack the description.
+    final before = (await Future.wait([
+      for (final each in await provider.pullRequests(PullRequestTab.all))
+        provider.pullRequest(each.id),
+    ])).firstWhere((p) => p.approvals > 0 && p.description.isNotEmpty);
     Future<bool> isListed() async => (await provider.pullRequests(
       PullRequestTab.drafts,
     )).any((p) => p.id == before.id);

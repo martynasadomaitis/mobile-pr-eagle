@@ -35,7 +35,7 @@ class AccountScreen extends ConsumerWidget {
           children: [
             if (isDemo) ...[
               const Text(
-                'You are looking at demo data. Nothing is sent to Bitbucket.',
+                'You are looking at demo data. Nothing leaves this phone.',
                 style: TextStyle(fontSize: 16, height: 1.4),
               ),
               const SizedBox(height: 20),

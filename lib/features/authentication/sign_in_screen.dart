@@ -12,11 +12,12 @@ import '../../app/widgets/dark_header.dart';
 import '../../app/widgets/eagle.dart';
 import '../../app/widgets/load_error.dart';
 import '../../app/widgets/text_box.dart';
+import '../../git_providers/account.dart';
 import '../../git_providers/git_provider.dart';
 import '../../git_providers/session.dart';
 import 'other_accounts.dart';
 
-/// Signs in to Bitbucket with an API token that the user created there.
+/// Signs in to a Git site with a token that the user created there.
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key, this.isAdding = false});
 
@@ -28,24 +29,24 @@ class SignInScreen extends ConsumerStatefulWidget {
 }
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
+  /// Whose token has expired.
+  late final _known = widget.isAdding
+      ? null
+      : ref.read(sessionProvider).account;
+  late GitSite _site = _known?.site ?? GitSite.bitbucket;
+
+  /// Only Bitbucket needs it.
   late final _email = TextEditingController(
-    text: widget.isAdding ? null : ref.read(sessionProvider).account?.email,
+    text: _known?.site == GitSite.bitbucket ? _known?.login : null,
   );
   final _token = TextEditingController();
   late final _fields = Listenable.merge([_email, _token]);
   bool _isSigningIn = false;
   Object? _error;
 
-  static final _tokenPage = Uri.parse(
-    'https://id.atlassian.com/manage-profile/security/api-tokens',
-  );
-
-  static const _permissions = {
-    'read:user:bitbucket': 'to know who you are',
-    'read:workspace:bitbucket': 'to list your workspaces',
-    'read:repository:bitbucket': 'to show code',
-    'read:pullrequest:bitbucket': 'to show pull requests and comments',
-    'write:pullrequest:bitbucket': 'to comment, approve and merge',
+  _Guide get _guide => switch (_site) {
+    GitSite.bitbucket => _bitbucket,
+    GitSite.github => _gitHub,
   };
 
   @override
@@ -66,7 +67,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final session = ref.read(sessionProvider.notifier);
     try {
       final account = await session.check(
-        email: _email.text.trim(),
+        _site,
+        login: _email.text.trim(),
         // Pasting can add a line break.
         token: _token.text.replaceAll(RegExp(r'\s'), ''),
       );
@@ -79,10 +81,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         setState(
           () => _error =
               error is GitException && error.failure == GitFailure.signedOut
-              ? const GitException(
-                  GitFailure.signedOut,
-                  'Bitbucket did not accept this email and token.',
-                )
+              ? GitException(GitFailure.signedOut, _guide.wrongToken)
               : error,
         );
       }
@@ -91,17 +90,25 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     }
   }
 
+  void _choose(GitSite site) => setState(() {
+    _site = site;
+    _error = null;
+    // It must not be sent to the other site.
+    _token.clear();
+  });
+
   Future<void> _openTokenPage() async {
     final messenger = ScaffoldMessenger.of(context);
+    final page = Uri.parse(_guide.page);
     try {
-      if (await launchUrl(_tokenPage, mode: LaunchMode.externalApplication)) {
+      if (await launchUrl(page, mode: LaunchMode.externalApplication)) {
         return;
       }
     } on Exception {
       // Told to the user below.
     }
     messenger.showSnackBar(
-      SnackBar(content: Text('Open ${_tokenPage.host} in your browser.')),
+      SnackBar(content: Text('Open ${page.host} in your browser.')),
     );
   }
 
@@ -133,8 +140,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   Expanded(
                     child: Text(
                       widget.isAdding
-                          ? 'Add a Bitbucket account'
-                          : 'Sign in to Bitbucket',
+                          ? 'Add a ${_site.label} account'
+                          : 'Sign in to ${_site.label}',
                       style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
@@ -152,10 +159,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (hasExpired) ...[
+                  _siteChoice(),
+                  const SizedBox(height: 16),
+                  if (hasExpired && _site == _known?.site) ...[
                     Text(
-                      'Your API token has expired or was revoked. Sign in '
-                      'with a new one to continue.',
+                      'Your token has expired or was revoked. Sign in with a '
+                      'new one to continue.',
                       style: TextStyle(
                         fontSize: 15,
                         height: 1.4,
@@ -197,27 +206,53 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     );
   }
 
+  Widget _siteChoice() => SegmentedButton<GitSite>(
+    segments: [
+      for (final site in GitSite.values)
+        ButtonSegment(
+          value: site,
+          // Large text would break the word.
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text(site.label)),
+        ),
+    ],
+    selected: {_site},
+    showSelectedIcon: false,
+    onSelectionChanged: _isSigningIn ? null : (it) => _choose(it.single),
+    style: SegmentedButton.styleFrom(
+      foregroundColor: context.colors.ink,
+      selectedForegroundColor: AppColors.onBright,
+      selectedBackgroundColor: AppColors.beak,
+      side: BorderSide(color: context.colors.divider),
+      textStyle: const TextStyle(
+        fontFamily: AppFonts.ui,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+
   List<Widget> _form() => [
     AutofillGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: [
-          LabeledField(
-            'Atlassian email',
-            field: TextField(
-              controller: _email,
-              enabled: !_isSigningIn,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              autocorrect: false,
-              autofillHints: const [AutofillHints.email],
-              style: const TextStyle(fontSize: 16),
-              decoration: textBox(context),
+          if (_site == GitSite.bitbucket)
+            LabeledField(
+              'Atlassian email',
+              field: TextField(
+                controller: _email,
+                enabled: !_isSigningIn,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
+                autofillHints: const [AutofillHints.email],
+                style: const TextStyle(fontSize: 16),
+                decoration: textBox(context),
+              ),
             ),
-          ),
           LabeledField(
-            'API token',
+            _guide.token,
             field: TextField(
               controller: _token,
               enabled: !_isSigningIn,
@@ -248,7 +283,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     const SizedBox(height: 10),
     Text(
       'The token is kept encrypted on this phone and is sent only to '
-      'Bitbucket.',
+      '${_site.label}.',
       style: TextStyle(
         fontSize: 13,
         height: 1.4,
@@ -258,7 +293,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   ];
 
   bool get _isFilled =>
-      _email.text.trim().isNotEmpty && _token.text.trim().isNotEmpty;
+      _token.text.trim().isNotEmpty &&
+      (_site != GitSite.bitbucket || _email.text.trim().isNotEmpty);
 
   List<Widget> _help() {
     const text = TextStyle(fontSize: 15, height: 1.45);
@@ -268,14 +304,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 8),
-      for (final (index, step) in const [
-        'Open the API tokens of your Atlassian account.',
-        'Choose “Create API token with scopes”, and then Bitbucket.',
-        'Select these permissions:',
-      ].indexed)
+      for (final (index, step) in _guide.steps.indexed)
         Text('${index + 1}. $step', style: text),
       const SizedBox(height: 6),
-      for (final MapEntry(key: name, value: reason) in _permissions.entries)
+      for (final MapEntry(key: name, value: reason)
+          in _guide.permissions.entries)
         Padding(
           padding: const EdgeInsets.only(left: 18, bottom: 6),
           child: Column(
@@ -297,9 +330,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             ],
           ),
         ),
+      if (_guide.note case final note?) ...[
+        const SizedBox(height: 2),
+        Text(note, style: text),
+      ],
       const SizedBox(height: 8),
       ActionButton(
-        'Open Atlassian API tokens',
+        _guide.button,
         isFilled: false,
         color: context.colors.link,
         onPressed: _openTokenPage,
@@ -307,3 +344,59 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     ];
   }
 }
+
+/// How to get a token for one Git site.
+typedef _Guide = ({
+  /// What the site calls it.
+  String token,
+  String wrongToken,
+  List<String> steps,
+
+  /// What to select, and why.
+  Map<String, String> permissions,
+  String? note,
+  String button,
+  String page,
+});
+
+const _Guide _bitbucket = (
+  token: 'API token',
+  wrongToken: 'Bitbucket did not accept this email and token.',
+  steps: [
+    'Open the API tokens of your Atlassian account.',
+    'Choose “Create API token with scopes”, and then Bitbucket.',
+    'Select these permissions:',
+  ],
+  permissions: {
+    'read:user:bitbucket': 'to know who you are',
+    'read:workspace:bitbucket': 'to list your workspaces',
+    'read:repository:bitbucket': 'to show code',
+    'read:pullrequest:bitbucket': 'to show pull requests and comments',
+    'write:pullrequest:bitbucket': 'to comment, approve and merge',
+  },
+  note: null,
+  button: 'Open Atlassian API tokens',
+  page: 'https://id.atlassian.com/manage-profile/security/api-tokens',
+);
+
+const _Guide _gitHub = (
+  token: 'Personal access token',
+  wrongToken: 'GitHub did not accept this token.',
+  steps: [
+    'Open the page for a new classic token.',
+    'Choose how long it is valid.',
+    'Check that these permissions are selected:',
+  ],
+  permissions: {
+    'repo': 'to show code and pull requests, and to comment, approve and merge',
+    'read:org': 'to know which teams were asked for a review',
+  },
+  note:
+      'If your organization uses single sign-on, also choose “Configure SSO” '
+      'beside the new token. Fine-grained tokens work too, but only for the '
+      'repositories of one owner, and without the results of checks.',
+  button: 'Open GitHub tokens',
+  page:
+      'https://github.com/settings/tokens/new'
+      '?scopes=repo,read:org&description=PR%20Eagle',
+);

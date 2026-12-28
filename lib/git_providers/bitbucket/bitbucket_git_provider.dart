@@ -4,10 +4,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../core/models.dart';
+import '../diff_files.dart';
 import '../git_provider.dart';
+import '../open_pull_requests.dart';
+import '../site_api.dart';
 import 'bitbucket_api.dart';
 import 'bitbucket_mapping.dart';
-import 'diff_files.dart';
 import 'mentions.dart';
 
 /// Pull requests of Bitbucket Cloud.
@@ -28,8 +30,7 @@ class BitbucketGitProvider implements GitProvider {
   /// How long to wait before asking again whether a merge is done.
   final Duration mergeCheckDelay;
 
-  /// Shared by all tabs, which load at the same time.
-  Future<List<PullRequest>>? _loadingOpen;
+  late final _open = OpenPullRequests(repositories, _openIn);
 
   /// The last pull request whose files were loaded.
   _Files? _files;
@@ -39,69 +40,25 @@ class BitbucketGitProvider implements GitProvider {
       ['Bitbucket', ?repositories.firstOrNull?.split('/').first].join(' / ');
 
   @override
-  Future<List<PullRequest>> pullRequests(PullRequestTab tab) async {
-    final loading = _loadingOpen ??= _loadOpen();
-    final List<PullRequest> open;
-    try {
-      open = await loading;
-    } finally {
-      if (identical(loading, _loadingOpen)) _loadingOpen = null;
-    }
-    return switch (tab) {
-      PullRequestTab.reviewing => [
-        for (final each in open)
-          if (each.reviewers.any((r) => r.person.isMe && r.isAsked)) each,
-      ],
-      PullRequestTab.mine => [
-        for (final each in open)
-          if (each.author.isMe) each,
-      ],
-      PullRequestTab.drafts => [
-        for (final each in open)
-          if (each.isDraft) each,
-      ],
-      PullRequestTab.all => open,
-    };
-  }
+  Future<List<PullRequest>> pullRequests(PullRequestTab tab) => _open.of(tab);
 
-  Future<List<PullRequest>> _loadOpen() async {
-    final fields = [
-      'next',
-      for (final field in BitbucketMapping.pullRequestFields) 'values.$field',
-    ];
-    final loaded = await Future.wait(
-      repositories.map((repository) async {
-        final path = ['repositories', ...repository.split('/'), 'pullrequests'];
-        try {
-          return [
-            for (final json in await _api.list(
-              BitbucketApi.url(path, {
-                'state': 'OPEN',
-                'pagelen': '50',
-                'fields': fields.join(','),
-              }),
-            ))
-              _mapping.pullRequest(repository, json),
-          ];
-        } on GitException catch (error) {
-          if (error.failure != GitFailure.notFound &&
-              error.failure != GitFailure.noPermission) {
-            rethrow;
-          }
-          // Leaving it out would hide pull requests without a word.
-          throw GitException(
-            error.failure,
-            error.failure == GitFailure.noPermission
-                ? '$repository: ${error.message}'
-                : 'You can no longer see $repository. Stop following it on '
-                      'the account screen to load the others.',
-          );
-        }
-      }),
-    );
-    return loaded.expand((each) => each).toList()
-      ..sort((a, b) => b.createdOn.compareTo(a.createdOn));
-  }
+  Future<List<PullRequest>> _openIn(String repository) async => [
+    for (final json in await _api.list(
+      BitbucketApi.url(
+        ['repositories', ...repository.split('/'), 'pullrequests'],
+        {
+          'state': 'OPEN',
+          'pagelen': '50',
+          'fields': [
+            'next',
+            for (final field in BitbucketMapping.pullRequestFields)
+              'values.$field',
+          ].join(','),
+        },
+      ),
+    ))
+      _mapping.pullRequest(repository, json),
+  ];
 
   @override
   Future<PullRequest> pullRequest(PullRequestId id) async {
@@ -517,26 +474,8 @@ class BitbucketGitProvider implements GitProvider {
   }
 
   /// Sends something that changes the list.
-  Future<BitbucketAnswer> _change(String method, Uri url, [Json? body]) async {
-    try {
-      final answer = await _api.send(method, url, body: body);
-      if (answer.status < 300) return answer;
-      // A redirect, so nothing was changed.
-      throw const GitException(
-        GitFailure.refused,
-        'Bitbucket did not do this. Try again later.',
-      );
-    } on TooLargeException {
-      throw const GitException(
-        GitFailure.refused,
-        'Bitbucket took too long. Check whether it is done before you try '
-        'again.',
-      );
-    } finally {
-      // A list on its way can be from before this.
-      _loadingOpen = null;
-    }
-  }
+  Future<SiteAnswer> _change(String method, Uri url, [Json? body]) =>
+      _api.change(method, url, body).whenComplete(_open.forget);
 
   static Uri _url(PullRequestId id, List<String> path, [Json? query]) =>
       BitbucketApi.url([

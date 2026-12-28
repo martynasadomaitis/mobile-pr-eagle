@@ -3,22 +3,42 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// The Git sites that the app can use.
+enum GitSite {
+  bitbucket('Bitbucket', groupName: 'Workspace'),
+  github('GitHub', groupName: 'Owner');
+
+  const GitSite(this.label, {required this.groupName});
+
+  final String label;
+
+  /// What the site calls whoever has repositories.
+  final String groupName;
+}
+
 /// Somebody who has signed in, and what they follow.
 @immutable
 class Account {
   const Account({
-    required this.email,
+    this.site = GitSite.bitbucket,
+    required this.login,
     required this.token,
     required this.personId,
     required this.name,
     this.repositories = const [],
   });
 
-  final String email;
+  final GitSite site;
 
-  /// Empty when Bitbucket no longer accepts it. The rest is kept for signing in
+  /// How the user knows this account: their email for Bitbucket, and their user
+  /// name for GitHub.
+  final String login;
+
+  /// Empty when the site no longer accepts it. The rest is kept for signing in
   /// again.
   final String token;
+
+  /// Different for every account of every site.
   final String personId;
   final String name;
 
@@ -29,7 +49,8 @@ class Account {
   String? get workspace => repositories.firstOrNull?.split('/').first;
 
   Account copyWith({String? token, List<String>? repositories}) => Account(
-    email: email,
+    site: site,
+    login: login,
     token: token ?? this.token,
     personId: personId,
     name: name,
@@ -114,15 +135,22 @@ class AccountStorage {
   }
 
   static Account _decode(Map<String, dynamic> json) {
+    // Added together with GitHub.
+    final site = switch (json['site']) {
+      null => GitSite.bitbucket,
+      final String name => GitSite.values.byName(name),
+      _ => throw const FormatException('Not a site'),
+    };
     final {
-      'email': String email,
+      'email': String login,
       'token': String token,
       'personId': String personId,
       'name': String name,
       'repositories': List<dynamic> repositories,
     } = json;
     return Account(
-      email: email,
+      site: site,
+      login: login,
       token: token,
       personId: personId,
       name: name,
@@ -139,7 +167,8 @@ class AccountStorage {
             'accounts': [
               for (final each in accounts.all)
                 {
-                  'email': each.email,
+                  'site': each.site.name,
+                  'email': each.login,
                   'token': each.token,
                   'personId': each.personId,
                   'name': each.name,

@@ -151,7 +151,7 @@ class _Header extends ConsumerWidget {
               : AccountAvatar(current, size: 24),
           color: AppColors.onBar,
           // The initials can be the same.
-          tooltip: current == null ? 'Account' : 'Account ${current.email}',
+          tooltip: current == null ? 'Account' : 'Account ${current.login}',
           onPressed: () => context.push(accountPath),
         ),
       ],

@@ -1,6 +1,6 @@
 import '../../core/models.dart';
-import 'bitbucket_api.dart';
-import 'diff_files.dart';
+import '../diff_files.dart';
+import '../site_api.dart';
 import 'mentions.dart';
 
 /// Turns the answers of Bitbucket into the models of the app. [me] is the id of
